@@ -72,6 +72,11 @@ internal interface BoardDao {
     @Query("UPDATE boards SET folder_id = :targetFolderId, updated_at = :updatedAt WHERE id = :boardId")
     suspend fun moveBoardToFolder(boardId: Long, targetFolderId: Long?, updatedAt: Long)
 
+    // Пин не двигает updated_at: иначе закрепление поднимало бы доску в списке
+    // «недавние» и ломало смысл сортировки по дате.
+    @Query("UPDATE boards SET is_pinned = :isPinned WHERE id = :boardId")
+    suspend fun setBoardPinned(boardId: Long, isPinned: Boolean)
+
     @Query("DELETE FROM boards WHERE id = :boardId")
     suspend fun deleteBoard(boardId: Long)
 

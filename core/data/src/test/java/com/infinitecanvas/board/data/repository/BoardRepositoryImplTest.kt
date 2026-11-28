@@ -222,4 +222,15 @@ class BoardRepositoryImplTest {
         repo.moveBoardToFolder(id, null)
         assertThat(dao.getBoardById(id)!!.folderId).isNull()
     }
+
+    @Test
+    fun `setBoardPinned persists flag`() = runTest {
+        val id = repo.createBoard("b")
+
+        repo.setBoardPinned(id, true)
+        assertThat(dao.getBoardById(id)!!.isPinned).isTrue()
+
+        repo.setBoardPinned(id, false)
+        assertThat(dao.getBoardById(id)!!.isPinned).isFalse()
+    }
 }

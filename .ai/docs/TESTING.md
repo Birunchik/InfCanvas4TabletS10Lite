@@ -88,15 +88,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gradle-issues.ps1 li
   обновляй тест в том же коммите.
 - **Репозиторий** → `BoardRepositoryImplTest`: in-memory Room + реальный `BoardFileStorage`,
   `ImageStore` через MockK. Проверяет порядок «файл → Room», `thumbnailPath = null` (COALESCE),
-  каскад `deleteFolder`.
-- **DAO/маппинг** → `BoardDaoTest`, `EntityMappingTest` (in-memory Room).
+  каскад `deleteFolder`, сохранение флага `setBoardPinned`.
+- **DAO/маппинг** → `BoardDaoTest` (в т.ч. `setBoardPinned` не двигает `updated_at`),
+  `EntityMappingTest` (в т.ч. `isPinned` в `BoardEntity.toDomain()`), оба на in-memory Room.
 - **Импорт картинок** → `ImageAssetStorageTest` (Robolectric, реальные файлы).
 - **Превью** → `ThumbnailGeneratorTest` (`@GraphicsMode(NATIVE)`, проверка webp-заголовка и размеров).
 - **Домен (чистая логика)** → `StrokeTest`, `WorldBoundsTest`, `ViewportStateTest`,
-  `QuadtreeTest`, `LassoSelectorTest`, `BrushCalculateWidthTest`. **Новые правила геометрии —
-  сюда, без моков.**
+  `QuadtreeTest`, `LassoSelectorTest`, `BrushCalculateWidthTest`, а также
+  `BoardSortOrderTest` (`sortedForDisplay`: пин всегда первым, затем выбранный порядок).
+  **Новые правила геометрии/сортировки — сюда, без моков.**
 - **Состояние экрана** → `feature:board` `BoardViewModelTest` (дебаунс через виртуальное время,
-  двойной flush, NonCancellable), `feature:home` `HomeViewModelTest`.
+  двойной flush, NonCancellable), `feature:home` `HomeViewModelTest` (фильтр/поиск,
+  сортировка, пин, взаимоисключающий мультивыбор досок и папок, пакетные
+  перенос/закрепление/удаление).
 - **Жесты/холст** → `core:canvas` unit (`src/test/.../canvas/**`) + instrumented
   (`CanvasGestureIntegrationTest`, `InfiniteCanvasViewTest`).
 - **Home UI** → `feature:home` instrumented `HomeScreenTest` (пустые состояния).

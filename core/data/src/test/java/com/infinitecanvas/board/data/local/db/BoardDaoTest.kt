@@ -173,4 +173,18 @@ class BoardDaoTest {
         dao.renameFolder(id, "Renamed")
         assertThat(dao.observeFolders().first().first().name).isEqualTo("Renamed")
     }
+
+    @Test
+    fun `setBoardPinned toggles flag without touching updatedAt`() = runTest {
+        val id = dao.insertBoard(BoardEntity(title = "b", updatedAt = 100))
+
+        dao.setBoardPinned(id, true)
+        var row = dao.getBoardById(id)!!
+        assertThat(row.isPinned).isTrue()
+        assertThat(row.updatedAt).isEqualTo(100)  // пин не двигает дату
+
+        dao.setBoardPinned(id, false)
+        row = dao.getBoardById(id)!!
+        assertThat(row.isPinned).isFalse()
+    }
 }

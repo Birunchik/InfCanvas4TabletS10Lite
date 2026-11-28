@@ -13,7 +13,8 @@ class EntityMappingTest {
             title = "Доска",
             updatedAt = 123L,
             thumbnailPath = "/t.webp",
-            strokesCount = 42
+            strokesCount = 42,
+            isPinned = true
         )
 
         val summary = entity.toDomain()
@@ -24,6 +25,7 @@ class EntityMappingTest {
         assertThat(summary.updatedAt).isEqualTo(123L)
         assertThat(summary.thumbnailPath).isEqualTo("/t.webp")
         assertThat(summary.strokesCount).isEqualTo(42)
+        assertThat(summary.isPinned).isTrue()
     }
 
     @Test
@@ -34,6 +36,7 @@ class EntityMappingTest {
 
         assertThat(summary.folderId).isNull()
         assertThat(summary.thumbnailPath).isNull()
+        assertThat(summary.isPinned).isFalse()
     }
 
     @Test

@@ -10,8 +10,7 @@
 ├── AGENTS.md                 ← ты здесь: правила и ловушки
 ├── docs/
 │   ├── PROJECT_MAP.md        модули, слои, граф зависимостей, «куда что класть»
-│   ├── TESTING.md            чем и как тестировать
-│   └── MCP_KOTLIN_LSP.md     связка DSH→MCP→kotlin-lsp: что починено и как запускать
+│   └── TESTING.md            чем и как тестировать
 └── skills/
     └── android-module/
         └── SKILL.md          процедуры: новая кисть / инструмент / объект / формат
@@ -24,8 +23,6 @@
 3. `.ai/docs/TESTING.md` — стек тестов и команды.
 4. Для задач «добавить кисть / инструмент / новый тип объекта / изменить формат» —
    `.ai/skills/android-module/SKILL.md`.
-5. Если работаешь через MCP-инструменты `mcp__kotlin-lsp__*` (hover/symbols/references) —
-   `.ai/docs/MCP_KOTLIN_LSP.md`.
 
 > Корневой `AGENTS.md` **намеренно отсутствует** (чтобы не мусорить), поэтому DSH
 > автоматически этот файл не подгружает. Если хочешь, чтобы правила применялись сами —
@@ -93,6 +90,16 @@
    `HomeRoute`/`BoardRoute`; ViewModel/контроллеры/HUD — детали модуля.
 6. Производительность холста: в draw-фазе `InfiniteCanvasView`/`renderer/*` **нельзя
    аллоцировать** (`Path`, `Rect`, `Offset`, списки) — переиспользуй `CanvasRenderState`.
+7. **Схема Room** (`core/data/.../db/AppDatabase.kt`): `version = 2`, `exportSchema = true`
+   (json-схемы в `core/data/schemas/` коммитятся). **Миграций нет** — стоит
+   `fallbackToDestructiveMigration(dropAllTables = true)`: при росте `version` база
+   пересоздаётся с нуля, доски и папки пользователя теряются. Это осознанное решение
+   владельца; любое изменение сущностей = `version++` + явное упоминание, что данные
+   сбросятся. Не добавляй `Migration` «на будущее» без запроса.
+8. **Сортировка и пин на Home** живут в домене: `List<BoardSummary>.sortedForDisplay(BoardSortOrder)`
+   (`core/domain/model/BoardModels.kt`), не в SQL. Закреплённые доски **всегда** первыми
+   при любом порядке; `BoardSortOrder` — презентационный enum (переставлять безопасно),
+   не путать с `BrushType`. Пин не трогает `updated_at`.
 
 ## Известные ловушки
 
@@ -113,6 +120,13 @@
   реальный `ImageAssetStorage` (иначе тест тянет `:core:data`).
 - **Фикстуры** — только `:core:testing`; не дублируй `BrushFixtures`/`StrokeRealFixtures`
   между `test` и `androidTest`.
+- **Долгое нажатие в sidebar** — `FolderSidebarItem` НЕ использует `NavigationDrawerItem`:
+  у него собственный `clickable`, который после long-press всё равно вызывает `onClick`
+  и схлопывает режим выделения. Элемент собран своим `Row` + `combinedClickable`
+  (единый обработчик tap/long-press). Не возвращай сюда `detectTapGestures` рядом с `onClick`.
+- **Фон для снятия выделения** (`BoardsGridPane`) — `clickable(indication = null,
+  interactionSource = ...)`, иначе поверх экрана проходит тёмная ripple-волна.
+  Мультивыбор досок и папок взаимоисключающий (`selectionMode` в `HomeUiState`).
 - **CI** — `.github/workflows/ci.yml`; границы модулей проверяются
   `scripts/check-module-boundaries.ps1` в job `boundaries`, зависимости — `buildHealth`
   в job `dependency-analysis`. Перед тем как ссылаться на CI, убедись, что прогон реально зелёный.
@@ -122,13 +136,3 @@
   `git update-index --chmod=+x gradlew` и коммит. В `.gitattributes` закреплено `eol=lf`
   для `gradlew`, чтобы CRLF не превращал shebang в `/bin/sh^M`.
   Обходной путь в workflow — `bash ./gradlew`, но он не заменяет починку режима.
-
-## Текущее состояние модуляризации
-
-Фазы 0–5 плана выполнены: `:core:domain` (+ порты), `:core:data`, presentation переведён
-на порты, затем вынесены `:core:canvas`, `:core:designsystem`, `:feature:board`,
-`:feature:home`, фикстуры — в `:core:testing`, конфигурация — в `build-logic/`.
-`:app` — только `MainActivity` + `AppContainer` + `AppNavHost`.
-Долг `api` вместо `implementation` в `core:data` закрыт: DAO и `BoardRepositoryImpl`
-теперь `internal`, наружу — `createBoardRepository(...)`; Room стал `implementation`.
-Размер APK/время сборки — обновлять по факту.

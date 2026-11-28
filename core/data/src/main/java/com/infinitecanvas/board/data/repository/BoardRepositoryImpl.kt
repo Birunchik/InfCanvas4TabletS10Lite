@@ -127,6 +127,10 @@ internal class BoardRepositoryImpl(
         dao.moveBoardToFolder(boardId, targetFolderId, System.currentTimeMillis())
     }
 
+    override suspend fun setBoardPinned(boardId: Long, isPinned: Boolean) {
+        dao.setBoardPinned(boardId, isPinned)
+    }
+
     // Сначала строка в Room (источник истины), затем файлы: осиротевшие файлы
     // безопаснее строки, которая ссылается на уже удалённые данные.
     override suspend fun deleteBoard(boardId: Long) {

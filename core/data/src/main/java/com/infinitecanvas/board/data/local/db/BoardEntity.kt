@@ -37,7 +37,12 @@ data class BoardEntity(
     // Абсолютный путь к webp в filesDir/thumbnails; вне этого каталога не валиден.
     val thumbnailPath: String? = null,
     @ColumnInfo(name = "strokes_count")
-    val strokesCount: Int = 0
+    val strokesCount: Int = 0,
+    @ColumnInfo(name = "is_pinned", defaultValue = "0")
+    // Закреплённая доска всегда идёт первой: приоритет применяет домен
+    // (BoardSummary.sortedForDisplay), независимо от выбранного BoardSortOrder.
+    // Булево храним как INTEGER 0/1 — универсально для SQLite.
+    val isPinned: Boolean = false
 ) {
     fun toDomain(): BoardSummary = BoardSummary(
         id = id,
@@ -45,6 +50,7 @@ data class BoardEntity(
         title = title,
         updatedAt = updatedAt,
         thumbnailPath = thumbnailPath,
-        strokesCount = strokesCount
+        strokesCount = strokesCount,
+        isPinned = isPinned
     )
 }

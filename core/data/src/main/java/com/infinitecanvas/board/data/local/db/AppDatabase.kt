@@ -7,11 +7,12 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [FolderEntity::class, BoardEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
-// Схема v1 без миграций: при изменении entities нужен Migration (или явный
-// fallback), иначе Room упадёт у пользователей с уже созданной БД.
+// Схема v2: добавлен столбец boards.is_pinned. Пересоздание разрушительно —
+// осознанное решение (проект — один пользователь): при несовпадении версии БД
+// пересоздаётся с нуля, старые доски теряются. Согласовано с владельцем.
 // internal: снаружи модуля работают через createBoardDao(), иначе Room снова
 // протёк бы в compile classpath потребителей (требование Kotlin к супертипам).
 internal abstract class AppDatabase : RoomDatabase() {
@@ -29,7 +30,9 @@ internal abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "infinite_canvas.db"
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build().also { instance = it }
             }
         }
     }

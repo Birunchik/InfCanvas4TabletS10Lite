@@ -9,11 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Тесты чистой функции calculateWidthForBrush (StrokeGeometryCache.kt).
+ * Тесты чистой функции `Brush.calculateWidth` (`core/domain/model/Brush.kt`).
  *
  * Формулы из прода:
  *   BALLPOINT   : base * (0.95 + p * 0.10)            → [0.95, 1.05] × base
- *   PENCIL      : base * (0.85 + p * 0.15)            → [0.85, 1.00] × base
  *   MARKER      : base * (0.98 + p * 0.05)            → [0.98, 1.03] × base
  *   FOUNTAIN    : base * pressureFactor * speedFactor
  *                 pressureFactor = 0.4 + p * 1.2      → [0.4, 1.6]

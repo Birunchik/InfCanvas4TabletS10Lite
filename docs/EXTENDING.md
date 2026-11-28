@@ -89,6 +89,10 @@
 - Валидация: `strokeCount`/`pointCount`/`imageCount` клампируются сверху, иначе `ArrayList(capacity)` от мусора даёт OOM.
 - Ошибка чтения не должна превращаться в пустой холст: пустой `payload` → следующий автосейв затрёт доску.
 - Тест: round-trip текущей раскладки (записать → прочитать) + проверка, что неверный MAGIC/версия дают пустую доску.
+- **Room (метаданные)** — `AppDatabase` `version = 2`, `exportSchema = true`, json-схемы в
+  `core/data/schemas/` коммитятся. **Миграций нет**: `fallbackToDestructiveMigration(dropAllTables = true)`
+  пересоздаёт БД при росте `version` → доски/папки пользователя теряются (осознанное решение).
+  Пин (`BoardDao.setBoardPinned`) не меняет `updated_at`.
 
 **Файлы:** `core/data` — `BoardFileStorage.kt` (формат), `BoardRepositoryImpl.kt` (порядок «файл → БД»), `feature:board` — `BoardViewModel.kt` (кто и когда пишет).
 
@@ -124,13 +128,36 @@
 
 ---
 
-## 7. Home: папки, сортировка, превью
+## 7. Home: папки, доски, сортировка, превью
 
-- Сортировка — `../core/data` (`ORDER BY`), затем поле в `HomeUiState` + меню в `HomeScreen`.
-- Новый фильтр — `HomeUiState.FolderFilter` (sealed) + ветка в `HomeViewModel.boardsFlow`.
-- Поиск — `HomeViewModel` (сейчас подстрока без нормализации регистра).
-- Превью — `BoardPreviewCard.kt`: ключ Coil обязан включать `updatedAt`, иначе картинка не обновится.
-- Диалоги — `feature/home/.../dialog/HomeDialogs.kt`; состояние диалогов держится в `HomeScreen`, а не в ViewModel (это осознанно).
+- **Сортировка — в домене**, а не в SQL: `List<BoardSummary>.sortedForDisplay(BoardSortOrder)`
+  в `../core/domain` `model/BoardModels.kt`. Пункты меню — по иконке сортировки в TopAppBar.
+  `BoardSortOrder` — презентационный enum: переставлять значения безопасно
+  (в отличие от `BrushType`, где порядок — часть файла).
+- **Пин — приоритет поверх сортировки:** закреплённые доски идут первыми при любом
+  `BoardSortOrder`, внутри группы — выбранный порядок. Отдельного пункта «Сначала
+  закреплённые» нет намеренно, поэтому не добавляй его обратно.
+- **Пин не двигает `updated_at`** (`BoardDao.setBoardPinned`): иначе закрепление
+  поднимало бы доску в «недавние» и ломало смысл сортировки по дате.
+- **Новый фильтр** — `HomeUiState.FolderFilter` (sealed) + ветка в `HomeViewModel.boardsFlow`.
+- **Поиск** — не постоянное поле, а иконка в TopAppBar, открывающая `SearchDialog`.
+  Сам фильтр — подстрока без нормализации регистра в `HomeViewModel`.
+- **Мультивыбор** — долгое нажатие входит в режим (`HomeUiState.selectionMode`).
+  Доски и папки **взаимоисключающие**: выбор одного типа сбрасывает другой.
+  В режиме одиночный клик переключает объект; клик мимо (фон грида) снимает всё и
+  выходит из режима. Действия над выделенными досками — три кнопки над «Удалить»:
+  переместить в папку, закрепить все, удалить.
+- **Папка: цвет и меню** — `FolderSidebarItem` собран своим `Row` + `combinedClickable`
+  (не `NavigationDrawerItem`): у того собственный `clickable`, который после long-press
+  всё равно вызывал `onClick` и схлопывал выделение. Цвет иконки берётся из
+  `Folder.colorArgb`; при активном выделении троеточие заменяется галочкой.
+- **Превью** — `BoardPreviewCard.kt`: ключ Coil обязан включать `updatedAt`, иначе картинка не обновится.
+- **TopAppBar Home** — порядок иконок закреплён требованием: `[сортировка] [поиск] [настройки]`
+  (слева направо после заголовка). Иконка **настроек — пока плейсхолдер**: колбэк пустой,
+  функционала нет. Не переставляй иконки, не спросив владельца.
+- **Диалоги** — `feature/home/.../dialog/HomeDialogs.kt` (`CreateFolderDialog` с выбором
+  цвета, `SearchDialog`, `TextInputDialog`, `MoveToFolderDialog`, `DeleteConfirmationDialog`);
+  состояние диалогов держится в `HomeScreen`, а не в ViewModel (это осознанно).
 
 ---
 
@@ -178,7 +205,9 @@
 | Экспорт PNG/PDF | — | — | `BoardViewModel` | меню | `ThumbnailGenerator` (как основа offscreen-рендера) |
 | Синхронизация | `BoardRepository` | новый remote-источник | ViewModel | индикаторы | — |
 | Настройки | — | DataStore | новый ViewModel | экран | — |
-| Поиск по доскам | — | `BoardDao` (FTS) | `HomeViewModel` | `HomeScreen` | — |
+| Пин / сортировка досок | `BoardModels.kt` (`BoardSortOrder`, `sortedForDisplay`) | `BoardDao.setBoardPinned` | `HomeViewModel` | `BoardsTopBar` (меню), `BoardCardFooter` (иконка) | — |
+| Мультивыбор и пакетные действия | — | — | `HomeViewModel` (`selectionMode`, `*Selected*`) | `BoardsGridPane` (панель), `BoardPreviewCard`, `FolderSidebarItem` | — |
+| Поиск по доскам | — | `BoardDao` (FTS) | `HomeViewModel` | `HomeScreen` + `SearchDialog` | — |
 | Локализация | — | — | — | `strings.xml` (+ `values-en`) | — |
 
 ---
@@ -196,3 +225,5 @@
 | Абсолютный путь в модели/БД | `BoardSummary.thumbnailPath` | ломается при переносе/бэкапе |
 | Строки в коде | было в `BoardBottomHud`, `BoardTopBar` — исправлено | нет локализации |
 | Рекомпозиция корня на каждое событие | `CanvasLayer` → `InfiniteCanvasView` | лишние 1.5–4 мс на кадр |
+| `NavigationDrawerItem` + отдельный `detectTapGestures` | было в `FolderSidebarItem` — исправлено | встроенный clickable после long-press вызывает `onClick`: режим выделения схлопывается |
+| Фон для снятия выделения без `indication = null` | было в `BoardsGridPane` — исправлено | поверх экрана проходит тёмная ripple-волна |

@@ -25,6 +25,9 @@ interface BoardRepository {
 
     suspend fun createBoard(title: String, folderId: Long? = null): Long
     suspend fun loadBoard(boardId: Long): BoardDocument?
+
+    /** Переключает «закрепление» доски (пин на Home). Возвращает новое значение флага. */
+    suspend fun setBoardPinned(boardId: Long, isPinned: Boolean)
     // thumbnailPath=null — «не трогать превью», а не «удалить»: реализация
     // прокидывает null в COALESCE(:thumbnailPath, thumbnail_path).
     suspend fun saveBoardContent(

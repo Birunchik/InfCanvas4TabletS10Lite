@@ -30,12 +30,14 @@ class FakeBoardRepository : BoardRepository {
     var createFolderThrows: Throwable? = null
 
     val createdFolders = mutableListOf<String>()
+    val createdFolderColors = mutableListOf<Int?>()
     val createdBoards = mutableListOf<Pair<String, Long?>>()
     val renamedFolders = mutableListOf<Pair<Long, String>>()
     val renamedBoards = mutableListOf<Pair<Long, String>>()
     val movedBoards = mutableListOf<Pair<Long, Long?>>()
     val deletedFolders = mutableListOf<Long>()
     val deletedBoards = mutableListOf<Long>()
+    val pinnedBoards = mutableListOf<Pair<Long, Boolean>>()
 
     var suggestedBoardTitleResult: (String) -> String = { prefix -> "$prefix 1" }
 
@@ -72,6 +74,7 @@ class FakeBoardRepository : BoardRepository {
     override suspend fun createFolder(name: String, colorArgb: Int?): Long {
         createFolderThrows?.let { throw it }
         createdFolders += name
+        createdFolderColors += colorArgb
         return createFolderResult(name)
     }
 
@@ -116,6 +119,10 @@ class FakeBoardRepository : BoardRepository {
 
     override suspend fun moveBoardToFolder(boardId: Long, targetFolderId: Long?) {
         movedBoards += boardId to targetFolderId
+    }
+
+    override suspend fun setBoardPinned(boardId: Long, isPinned: Boolean) {
+        pinnedBoards += boardId to isPinned
     }
 
     override suspend fun deleteBoard(boardId: Long) {

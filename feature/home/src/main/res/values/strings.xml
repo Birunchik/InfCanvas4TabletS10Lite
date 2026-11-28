@@ -18,6 +18,28 @@
     <string name="default_board_title">Доска</string>
     <string name="board_empty_preview">Пустой холст</string>
 
+    <string name="action_pin_board">Закрепить</string>
+    <string name="action_unpin_board">Открепить</string>
+    <string name="action_sort">Сортировка</string>
+    <string name="action_settings">Настройки</string>
+    <string name="action_select_multiple">Выбрать несколько</string>
+    <string name="action_delete_selected">Удалить выбранные</string>
+    <string name="action_move_selected">Переместить</string>
+    <string name="action_pin_selected">Закрепить всё</string>
+    <string name="action_unpin_selected">Открепить всё</string>
+    <string name="dialog_move_selected_title">Переместить выбранные</string>
+    <string name="sort_updated_desc">Сначала новые</string>
+    <string name="sort_updated_asc">Сначала старые</string>
+    <string name="sort_title_asc">По названию: А–Я</string>
+    <string name="sort_title_desc">По названию: Я–А</string>
+    <string name="dialog_new_board_title">Новая доска</string>
+    <string name="dialog_board_name_hint">Название доски</string>
+    <string name="dialog_folder_color_title">Цвет папки</string>
+    <string name="dialog_delete_selected_boards_message">Выбранные доски будут удалены без возможности восстановления.</string>
+    <string name="dialog_delete_selected_folders_message">Выбранные папки будут удалены. Их доски переместятся в «Без папки».</string>
+    <string name="board_pinned_badge">Закреплена</string>
+    <string name="selected_count_label">Выбрано: %1$d</string>
+
     <string name="empty_boards_title">У вас пока нет досок</string>
     <string name="empty_boards_subtitle">Нажмите «Новая доска», чтобы начать рисовать</string>
     <string name="empty_folder_title">В этой папке пока нет досок</string>
@@ -25,6 +47,7 @@
     <string name="empty_search_subtitle">Попробуйте изменить запрос</string>
 
     <string name="dialog_new_folder_title">Создать папку</string>
+    <string name="dialog_folder_name_hint">Название папки</string>
     <string name="dialog_rename_folder_title">Переименовать папку</string>
     <string name="dialog_rename_board_title">Переименовать доску</string>
     <string name="dialog_delete_board_title">Удалить доску?</string>

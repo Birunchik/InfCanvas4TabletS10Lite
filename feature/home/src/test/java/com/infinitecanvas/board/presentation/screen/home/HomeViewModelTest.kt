@@ -1,6 +1,7 @@
 package com.infinitecanvas.board.presentation.screen.home
 
 import com.infinitecanvas.feature.home.R
+import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.testing.FakeBoardRepository
@@ -153,12 +154,9 @@ class HomeViewModelTest {
     // --- 6. createAndOpenBoard emits one-shot event -----------------------
 
     @Test
-    fun `createAndOpenBoard emits open event with created id`() = runTest {
+    fun `createAndOpenBoard creates with given title and emits open event`() = runTest {
         val repo = FakeBoardRepository().apply {
             createBoardResult = { _, _ -> 99L }
-            // Фейк возвращает префикс как есть — фокус теста на событии, а не на имени.
-            // Контракт "ViewModel использует результат getSuggestedBoardTitle" покрыт отдельным тестом.
-            suggestedBoardTitleResult = { it }
         }
         val vm = HomeViewModel(repo)
         subscribe(vm)
@@ -168,11 +166,12 @@ class HomeViewModelTest {
             vm.openBoardEvents.collect { received += it }
         }
 
-        vm.createAndOpenBoard("Board 1")
+        vm.createAndOpenBoard("My Board")
         advanceUntilIdle()
 
         assertEquals(listOf(99L), received)
-        assertEquals(listOf("Board 1" to null), repo.createdBoards)
+        // Название уходит в репозиторий как есть (без автоподбора суффикса).
+        assertEquals(listOf("My Board" to null), repo.createdBoards)
     }
 
     @Test
@@ -180,8 +179,6 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             foldersFlow.value = listOf(folder(7, "Work"))
             createBoardResult = { _, _ -> 99L }
-            // Фейк возвращает префикс как есть — фокус теста на folderId.
-            suggestedBoardTitleResult = { it }
         }
         val vm = HomeViewModel(repo)
         subscribe(vm)
@@ -273,56 +270,6 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `createAndOpenBoard uses suggested title from repository`() = runTest {
-        val repo = FakeBoardRepository().apply {
-            suggestedBoardTitleResult = { prefix -> "$prefix 42" }
-            createBoardResult = { _, _ -> 99L }
-        }
-        val vm = HomeViewModel(repo)
-        subscribe(vm)
-
-        val received = mutableListOf<Long>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            vm.openBoardEvents.collect { received += it }
-        }
-
-        vm.createAndOpenBoard("Доска")
-        advanceUntilIdle()
-
-        assertEquals(listOf("Доска 42" to null), repo.createdBoards)
-        assertEquals(listOf(99L), received)
-    }
-
-    @Test
-    fun `createAndOpenBoard ignores visible boards count when search is active`() = runTest {
-        // Регрессия: при поиске state.boards содержит только совпадения,
-        // но имя должно считаться по всей БД через getSuggestedBoardTitle.
-        // Данные подобраны так, чтобы "Alpha" не было подстрокой других названий.
-        val repo = FakeBoardRepository().apply {
-            allBoardsFlow.value = listOf(
-                board(1, "Project Alpha"),
-                board(2, "Project Beta"),
-                board(3, "Project Gamma"),
-            )
-            suggestedBoardTitleResult = { prefix -> "$prefix 4" }   // max(3) + 1
-            createBoardResult = { _, _ -> 99L }
-        }
-        val vm = HomeViewModel(repo)
-        subscribe(vm)
-        advanceUntilIdle()
-
-        vm.updateSearchQuery("Alpha")
-        advanceUntilIdle()
-        // Видима только одна доска — если бы ViewModel считала по state.boards,
-        // получилось бы "Project 2", а не "Project 4".
-        assertEquals(1, vm.uiState.value.boards.size)
-
-        vm.createAndOpenBoard("Project")
-        advanceUntilIdle()
-
-        assertEquals(listOf("Project 4" to null), repo.createdBoards)
-    }
-    @Test
     fun `createFolder does not show boards from folder before folders stream includes it`() = runTest {
         // Регрессия на гонку: после repository.createFolder id уже известен, но Room
         // ещё не эмитил новую папку. В этот момент flatMapLatest уже переключился
@@ -398,5 +345,218 @@ class HomeViewModelTest {
         assertTrue(opened.isEmpty())          // навигация не должна произойти
         assertEquals(1, errors.size)
         assertTrue(repo.createdBoards.isEmpty())
+    }
+
+    // --- 8. sort -----------------------------------------------------------
+
+    @Test
+    fun `selectSortOrder reorders boards`() = runTest {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(
+                board(1, "Beta", folderId = null).let { it.copy(updatedAt = 300L) },
+                board(2, "Alpha", folderId = null).let { it.copy(updatedAt = 100L) },
+                board(3, "Gamma", folderId = null).let { it.copy(updatedAt = 200L) },
+            )
+        }
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        // Дефолт — по updatedAt desc: Beta(300), Gamma(200), Alpha(100)
+        assertEquals(listOf("Beta", "Gamma", "Alpha"), vm.uiState.value.boards.map { it.title })
+
+        vm.selectSortOrder(BoardSortOrder.TITLE_ASC)
+        advanceUntilIdle()
+        assertEquals(listOf("Alpha", "Beta", "Gamma"), vm.uiState.value.boards.map { it.title })
+    }
+
+    @Test
+    fun `pinned boards come first under default sort`() = runTest {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(
+                board(1, "A", folderId = null).let { it.copy(updatedAt = 300L, isPinned = false) },
+                board(2, "B", folderId = null).let { it.copy(updatedAt = 100L, isPinned = true) },
+                board(3, "C", folderId = null).let { it.copy(updatedAt = 200L, isPinned = false) },
+            )
+        }
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        // Закреплённая "B" первая даже без отдельного пункта сортировки.
+        assertEquals(listOf("B", "A", "C"), vm.uiState.value.boards.map { it.title })
+    }
+
+    // --- 9. pin ------------------------------------------------------------
+
+    @Test
+    fun `setBoardPinned forwards to repository`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+
+        vm.setBoardPinned(5, true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(5L to true), repo.pinnedBoards)
+    }
+
+    // --- 10. multi-select --------------------------------------------------
+
+    @Test
+    fun `toggleBoardSelection tracks selected ids`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleBoardSelection(1)
+        assertEquals(setOf(1L), vm.uiState.value.selectedBoardIds)
+
+        vm.toggleBoardSelection(2)
+        assertEquals(setOf(1L, 2L), vm.uiState.value.selectedBoardIds)
+
+        vm.toggleBoardSelection(1)
+        assertEquals(setOf(2L), vm.uiState.value.selectedBoardIds)
+    }
+
+    @Test
+    fun `toggleBoardSelection clears folder selection and vice versa`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleFolderSelection(7)
+        assertEquals(setOf(7L), vm.uiState.value.selectedFolderIds)
+
+        vm.toggleBoardSelection(1)
+        assertEquals(setOf(1L), vm.uiState.value.selectedBoardIds)
+        assertTrue(vm.uiState.value.selectedFolderIds.isEmpty())
+    }
+
+    @Test
+    fun `selectionMode turns on when selecting and off when set empties`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        // До выделения режим выключен
+        assertTrue(!vm.uiState.value.selectionMode)
+
+        vm.toggleBoardSelection(1)
+        assertTrue(vm.uiState.value.selectionMode)
+
+        // Повторный тап по единственному выделенному снимает его и выходит из режима
+        vm.toggleBoardSelection(1)
+        assertTrue(vm.uiState.value.selectedBoardIds.isEmpty())
+        assertTrue(!vm.uiState.value.selectionMode)
+    }
+
+    @Test
+    fun `clearSelection exits selection mode`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleBoardSelection(1)
+        vm.toggleBoardSelection(2)
+        assertTrue(vm.uiState.value.selectionMode)
+
+        vm.clearSelection()
+        assertTrue(vm.uiState.value.selectedBoardIds.isEmpty())
+        assertTrue(!vm.uiState.value.selectionMode)
+    }
+
+    @Test
+    fun `deleteSelectedBoards deletes selected ids and clears selection`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleBoardSelection(1)
+        vm.toggleBoardSelection(2)
+        vm.deleteSelectedBoards()
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L, 2L), repo.deletedBoards.sorted())
+        assertTrue(vm.uiState.value.selectedBoardIds.isEmpty())
+    }
+
+    @Test
+    fun `deleteSelectedFolders resets filter if selected folder is active`() = runTest {
+        val repo = FakeBoardRepository().apply {
+            foldersFlow.value = listOf(folder(7, "Work"))
+        }
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.selectFilter(FolderFilter.Custom(7, "Work"))
+        advanceUntilIdle()
+
+        vm.toggleFolderSelection(7)
+        vm.deleteSelectedFolders()
+        advanceUntilIdle()
+
+        assertEquals(listOf(7L), repo.deletedFolders)
+        assertEquals(FolderFilter.All, vm.uiState.value.selectedFilter)
+    }
+
+    // --- 11. createFolder with color --------------------------------------
+
+    @Test
+    fun `createFolder forwards color`() = runTest {
+        val repo = FakeBoardRepository().apply {
+            createFolderResult = { 42L }
+        }
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.createFolder("Work", 0xFF112233.toInt())
+        repo.foldersFlow.value = listOf(folder(42, "Work"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Work"), repo.createdFolders)
+        assertEquals(listOf(0xFF112233.toInt()), repo.createdFolderColors)
+    }
+
+    // --- 12. batch actions (move / pin selected boards) -------------------
+
+    @Test
+    fun `moveSelectedBoardsToFolder moves all selected and clears selection`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleBoardSelection(1)
+        vm.toggleBoardSelection(2)
+        vm.moveSelectedBoardsToFolder(7L)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L to 7L, 2L to 7L), repo.movedBoards.sortedBy { it.first })
+        assertTrue(vm.uiState.value.selectedBoardIds.isEmpty())
+        assertTrue(!vm.uiState.value.selectionMode)
+    }
+
+    @Test
+    fun `pinSelectedBoards pins all selected and keeps selection`() = runTest {
+        val repo = FakeBoardRepository()
+        val vm = HomeViewModel(repo)
+        subscribe(vm)
+        advanceUntilIdle()
+
+        vm.toggleBoardSelection(1)
+        vm.toggleBoardSelection(2)
+        vm.pinSelectedBoards(true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L to true, 2L to true), repo.pinnedBoards.sortedBy { it.first })
+        // Пин не снимает выделение — можно продолжить выбирать.
+        assertTrue(vm.uiState.value.selectedBoardIds.isNotEmpty())
     }
 }

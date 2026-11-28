@@ -1,6 +1,10 @@
 package com.infinitecanvas.board.presentation.screen.home.pane
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -10,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -17,10 +24,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.feature.home.R
+import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.presentation.screen.home.FolderFilter
 import com.infinitecanvas.board.presentation.screen.home.HomeUiState
@@ -28,29 +38,30 @@ import com.infinitecanvas.board.presentation.screen.home.HomeUiState
 /**
  * Правая (контентная) панель экрана досок: TopAppBar + поиск + FAB + грид.
  *
- * Про инсеты:
- *  - Scaffold получает WindowInsets.systemBars (без IME). Иначе innerPadding
- *    пересчитывается на каждом кадре анимации клавиатуры, и весь Scaffold
- *    пересобирается.
- *  - Контент сдвигается через Modifier.consumeWindowInsets(innerPadding)
- *    .imePadding(): consume «съедает» уже применённые системные бары, и
- *    imePadding добавляет только недостающее до IME. Без consume получается
- *    navBar + ime (список уходит в пустоту, FAB выше, чем нужно).
- *  - FAB не поднимаем над IME: Scaffold сам применяет systemBars к слоту FAB,
- *    а дополнительный imePadding дал бы navBar + ime. При открытой клавиатуре
- *    FAB и не нужен — пользователь вводит в поиск, а не создаёт доску.
+ * Про инсеты: см. прежний вариант. Здесь добавлены:
+ *  - поиск — отдельный диалог поверх, а не поле в TopAppBar (по требованию);
+ *  - сортировка и настройки — иконки в TopAppBar;
+ *  - multi-select: при выделенных досках FAB становится «Удалить выбранные».
  */
 @Composable
 internal fun BoardsGridPane(
     state: HomeUiState,
     folderNamesById: Map<Long, String>,
     onOpenDrawer: (() -> Unit)?,
-    onSearchChange: (String) -> Unit,
-    onCreateBoard: (defaultTitle: String) -> Unit,
+    onRequestSearch: () -> Unit,
+    onSelectSortOrder: (BoardSortOrder) -> Unit,
+    onRequestSettings: () -> Unit,
+    onCreateBoard: () -> Unit,
     onOpenBoard: (Long) -> Unit,
+    onToggleBoardSelection: (Long) -> Unit,
+    onClearSelection: () -> Unit,
     onRequestRenameBoard: (BoardSummary) -> Unit,
     onRequestMoveBoard: (BoardSummary) -> Unit,
+    onRequestPinBoard: (BoardSummary) -> Unit,
     onDeleteBoard: (BoardSummary) -> Unit,
+    onMoveSelectedBoards: () -> Unit,
+    onPinSelectedBoards: () -> Unit,
+    onDeleteSelectedBoards: () -> Unit,
     snackbarHostState: SnackbarHostState
 ) {
     val headerTitle = when (val filter = state.selectedFilter) {
@@ -58,39 +69,68 @@ internal fun BoardsGridPane(
         FolderFilter.Unassigned -> stringResource(R.string.folder_unassigned)
         is FolderFilter.Custom -> filter.folderName
     }
-    val defaultBoardPrefix = stringResource(R.string.default_board_title)
 
     Scaffold(
         contentWindowInsets = WindowInsets.systemBars,
         topBar = {
             BoardsTopBar(
                 title = headerTitle,
-                searchQuery = state.searchQuery,
+                sortOrder = state.sortOrder,
                 onOpenDrawer = onOpenDrawer,
-                onSearchChange = onSearchChange
+                onRequestSearch = onRequestSearch,
+                onSelectSortOrder = onSelectSortOrder,
+                onRequestSettings = onRequestSettings
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onCreateBoard(defaultBoardPrefix) },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_new_board)) }
-            )
+            if (state.selectedBoardIds.isNotEmpty()) {
+                // Панель действий при multi-select. Порядок по требованию:
+                // «перенести», «закрепить», затем внизу «удалить».
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = onMoveSelectedBoards,
+                        icon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_move_selected)) }
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = onPinSelectedBoards,
+                        icon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_pin_selected)) }
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = onDeleteSelectedBoards,
+                        icon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_delete_selected)) }
+                    )
+                }
+            } else {
+                ExtendedFloatingActionButton(
+                    onClick = onCreateBoard,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_new_board)) }
+                )
+            }
         }
     ) { innerPadding ->
-        // padding(innerPadding): отрезает системные бары (TopAppBar сверху,
-        // navBar снизу) — контент не уходит под них.
-        // consumeWindowInsets(innerPadding): говорит «эти инсеты уже обработаны»,
-        // чтобы imePadding() не задваивал их.
-        // imePadding(): добавляет только высоту IME — локально, без re-subcompose
-        // всего Scaffold.
+        // Пустой interactionSource + indication=null: клик по фону снимает
+        // выделение без тёмной ripple-волны (иначе при каждом снятии была рябь).
+        val backgroundInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
+                .clickable(
+                    interactionSource = backgroundInteraction,
+                    indication = null,
+                    enabled = state.selectionMode,
+                    onClick = onClearSelection
+                )
         ) {
             if (state.boards.isEmpty()) {
                 EmptyBoardsContent(
@@ -102,17 +142,19 @@ internal fun BoardsGridPane(
                     boards = state.boards,
                     folderNamesById = folderNamesById,
                     showFolderLabel = state.selectedFilter is FolderFilter.All,
+                    selectedBoardIds = state.selectedBoardIds,
+                    selectionMode = state.selectionMode,
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
                         top = 8.dp,
-                        // +88dp: FAB (56dp) + запас, чтобы нижний ряд не уходил
-                        // под кнопку при скролле до конца.
                         bottom = 88.dp
                     ),
                     onOpenBoard = onOpenBoard,
+                    onToggleSelection = onToggleBoardSelection,
                     onRequestRename = onRequestRenameBoard,
                     onRequestMove = onRequestMoveBoard,
+                    onRequestPin = onRequestPinBoard,
                     onDelete = onDeleteBoard
                 )
             }

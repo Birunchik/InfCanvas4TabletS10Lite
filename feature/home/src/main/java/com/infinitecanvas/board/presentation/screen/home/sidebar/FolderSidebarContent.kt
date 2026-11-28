@@ -36,8 +36,12 @@ import com.infinitecanvas.board.presentation.screen.home.FolderFilter
 internal fun FolderSidebarContent(
     folders: List<Folder>,
     selectedFilter: FolderFilter,
+    selectedFolderIds: Set<Long>,
+    selectionMode: Boolean,
     onSelectFilter: (FolderFilter) -> Unit,
+    onToggleFolderSelection: (Long) -> Unit,
     onRequestCreateFolder: () -> Unit,
+    onRequestDeleteSelectedFolders: () -> Unit,
     onRequestRenameFolder: (Folder) -> Unit,
     onRequestDeleteFolder: (Folder) -> Unit,
     modifier: Modifier = Modifier
@@ -96,7 +100,10 @@ internal fun FolderSidebarContent(
                 FolderSidebarItem(
                     folder = folder,
                     isSelected = isSelected,
+                    isSelectedForAction = folder.id in selectedFolderIds,
+                    selectionMode = selectionMode,
                     onSelect = { onSelectFilter(FolderFilter.Custom(folder.id, folder.name)) },
+                    onToggleSelectionForAction = { onToggleFolderSelection(folder.id) },
                     onRequestRename = { onRequestRenameFolder(folder) },
                     onRequestDelete = { onRequestDeleteFolder(folder) }
                 )
@@ -104,6 +111,24 @@ internal fun FolderSidebarContent(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        if (selectedFolderIds.isNotEmpty()) {
+            FilledTonalButton(
+                onClick = onRequestDeleteSelectedFolders,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.action_delete_selected))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         FilledTonalButton(
             onClick = onRequestCreateFolder,

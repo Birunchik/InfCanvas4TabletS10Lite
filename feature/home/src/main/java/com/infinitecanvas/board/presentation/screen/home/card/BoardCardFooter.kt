@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -38,8 +40,10 @@ internal fun BoardCardFooter(
     title: String,
     formattedDate: String,
     folderName: String?,
+    isPinned: Boolean,
     onRequestRename: () -> Unit,
     onRequestMove: () -> Unit,
+    onRequestPin: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -56,12 +60,28 @@ internal fun BoardCardFooter(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // Заголовок + иконка пина в одну строку: отдельной строкой иконка
+            // увеличила бы высоту карточки (пункт «меняет размер»).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isPinned) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = stringResource(R.string.board_pinned_badge),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             val subtitle = if (folderName != null) {
                 "$formattedDate • $folderName"
             } else {
@@ -104,6 +124,21 @@ internal fun BoardCardFooter(
                     onClick = {
                         menuExpanded = false
                         onRequestMove()
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (isPinned) {
+                                stringResource(R.string.action_unpin_board)
+                            } else {
+                                stringResource(R.string.action_pin_board)
+                            }
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRequestPin()
                     }
                 )
                 DropdownMenuItem(

@@ -27,10 +27,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.presentation.screen.home.pane.BoardsGridPane
+import com.infinitecanvas.board.presentation.screen.home.dialog.CreateFolderDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.DeleteConfirmationDialog
-import com.infinitecanvas.board.presentation.screen.home.sidebar.FolderSidebarContent
 import com.infinitecanvas.board.presentation.screen.home.dialog.MoveToFolderDialog
+import com.infinitecanvas.board.presentation.screen.home.dialog.SearchDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.TextInputDialog
+import com.infinitecanvas.board.presentation.screen.home.sidebar.FolderSidebarContent
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,8 +45,6 @@ internal fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
-    // Ошибки показываем Snackbar'ом: одна за раз, ничего не блокирует.
-    // LaunchedEffect(viewModel) — не переподписывается на рекомпозициях.
     LaunchedEffect(viewModel) {
         viewModel.errorEvents.collect { error ->
             snackbarHostState.showSnackbar(
@@ -53,29 +53,20 @@ internal fun HomeScreen(
         }
     }
 
-    // collect один раз на жизнь ViewModel: событие разовое, при рекомпозиции
-    // повторной подписки не будет.
     LaunchedEffect(viewModel) {
         viewModel.openBoardEvents.collect { boardId ->
             onOpenBoard(boardId)
         }
     }
 
-    // Диалоги — локальный remember, а не ViewModel: не переживают поворот
-    // намеренно, зато нет «залипших» флагов.
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
+    var showSearchDialog by remember { mutableStateOf(false) }
 
     val folderNamesById = remember(state.folders) {
         state.folders.associate { it.id to it.name }
     }
 
-    // Ширина берётся из constraints самого контейнера, а не из
-    // Configuration.screenWidthDp: в multi-window / freeform / split-screen
-    // полная ширина экрана не совпадает с доступной. Поэтому @SuppressLint
-    // на ConfigurationScreenWidthHeight больше не нужен ни здесь, ни наверху.
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // 600dp — брейкпоинт Material: ниже постоянная панель оставила бы
-        // гриду меньше двух колонок.
         val usePermanentDrawer = maxWidth >= 600.dp
 
         if (usePermanentDrawer) {
@@ -87,8 +78,12 @@ internal fun HomeScreen(
                         FolderSidebarContent(
                             folders = state.folders,
                             selectedFilter = state.selectedFilter,
+                            selectedFolderIds = state.selectedFolderIds,
+                            selectionMode = state.selectionMode,
                             onSelectFilter = viewModel::selectFilter,
+                            onToggleFolderSelection = viewModel::toggleFolderSelection,
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
+                            onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
                             onRequestDeleteFolder = { dialogState = HomeDialogState.DeleteFolder(it) }
                         )
@@ -99,14 +94,20 @@ internal fun HomeScreen(
                     state = state,
                     folderNamesById = folderNamesById,
                     onOpenDrawer = null,
-                    onSearchChange = viewModel::updateSearchQuery,
-                    onCreateBoard = { defaultTitle ->
-                        viewModel.createAndOpenBoard(defaultTitle)
-                    },
+                    onRequestSearch = { showSearchDialog = true },
+                    onSelectSortOrder = viewModel::selectSortOrder,
+                    onRequestSettings = { /* настройки: плейсхолдер, см. TODO в описании */ },
+                    onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
+                    onToggleBoardSelection = viewModel::toggleBoardSelection,
+                    onClearSelection = viewModel::clearSelection,
                     onRequestRenameBoard = { dialogState = HomeDialogState.RenameBoard(it) },
                     onRequestMoveBoard = { dialogState = HomeDialogState.MoveBoard(it) },
+                    onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
+                    onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
+                    onPinSelectedBoards = { viewModel.pinSelectedBoards(true) },
+                    onDeleteSelectedBoards = { dialogState = HomeDialogState.DeleteSelectedBoards },
                     snackbarHostState = snackbarHostState
                 )
             }
@@ -121,11 +122,15 @@ internal fun HomeScreen(
                         FolderSidebarContent(
                             folders = state.folders,
                             selectedFilter = state.selectedFilter,
+                            selectedFolderIds = state.selectedFolderIds,
+                            selectionMode = state.selectionMode,
                             onSelectFilter = { filter ->
                                 viewModel.selectFilter(filter)
                                 scope.launch { drawerState.close() }
                             },
+                            onToggleFolderSelection = viewModel::toggleFolderSelection,
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
+                            onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
                             onRequestDeleteFolder = { dialogState = HomeDialogState.DeleteFolder(it) }
                         )
@@ -136,31 +141,51 @@ internal fun HomeScreen(
                     state = state,
                     folderNamesById = folderNamesById,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onSearchChange = viewModel::updateSearchQuery,
-                    onCreateBoard = { defaultTitle ->
-                        viewModel.createAndOpenBoard(defaultTitle)
-                    },
+                    onRequestSearch = { showSearchDialog = true },
+                    onSelectSortOrder = viewModel::selectSortOrder,
+                    onRequestSettings = { /* настройки: плейсхолдер */ },
+                    onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
+                    onToggleBoardSelection = viewModel::toggleBoardSelection,
+                    onClearSelection = viewModel::clearSelection,
                     onRequestRenameBoard = { dialogState = HomeDialogState.RenameBoard(it) },
                     onRequestMoveBoard = { dialogState = HomeDialogState.MoveBoard(it) },
+                    onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
+                    onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
+                    onPinSelectedBoards = { viewModel.pinSelectedBoards(true) },
+                    onDeleteSelectedBoards = { dialogState = HomeDialogState.DeleteSelectedBoards },
                     snackbarHostState = snackbarHostState
                 )
             }
         }
     }
 
-    // Один when вместо шести if/let: исчерпывающая проверка компилятором,
-    // невозможно забыть обработать новое состояние HomeDialogState.
+    if (showSearchDialog) {
+        SearchDialog(
+            initialQuery = state.searchQuery,
+            onDismiss = { showSearchDialog = false },
+            onQueryChange = viewModel::updateSearchQuery
+        )
+    }
+
     when (val dialog = dialogState) {
         HomeDialogState.None -> Unit
 
-        HomeDialogState.CreateFolder -> TextInputDialog(
-            title = stringResource(R.string.dialog_new_folder_title),
+        HomeDialogState.CreateFolder -> CreateFolderDialog(
+            onDismiss = { dialogState = HomeDialogState.None },
+            onConfirm = { name, colorArgb ->
+                viewModel.createFolder(name, colorArgb)
+                dialogState = HomeDialogState.None
+            }
+        )
+
+        HomeDialogState.CreateBoard -> TextInputDialog(
+            title = stringResource(R.string.dialog_new_board_title),
             confirmLabel = stringResource(R.string.action_create),
             onDismiss = { dialogState = HomeDialogState.None },
             onConfirm = { name ->
-                viewModel.createFolder(name)
+                viewModel.createAndOpenBoard(name.trim())
                 dialogState = HomeDialogState.None
             }
         )
@@ -220,6 +245,37 @@ internal fun HomeScreen(
                 dialogState = HomeDialogState.None
             }
         )
+
+        HomeDialogState.DeleteSelectedBoards -> DeleteConfirmationDialog(
+            title = stringResource(R.string.action_delete_selected),
+            message = stringResource(R.string.dialog_delete_selected_boards_message),
+            onDismiss = { dialogState = HomeDialogState.None },
+            onConfirm = {
+                viewModel.deleteSelectedBoards()
+                dialogState = HomeDialogState.None
+            }
+        )
+
+        HomeDialogState.MoveSelectedBoards -> MoveToFolderDialog(
+            folders = state.folders,
+            // Для набора досок нет единой текущей папки — начинаем выбор с нуля.
+            currentFolderId = null,
+            onDismiss = { dialogState = HomeDialogState.None },
+            onSelectFolder = { targetFolderId ->
+                viewModel.moveSelectedBoardsToFolder(targetFolderId)
+                dialogState = HomeDialogState.None
+            }
+        )
+
+        HomeDialogState.DeleteSelectedFolders -> DeleteConfirmationDialog(
+            title = stringResource(R.string.action_delete_selected),
+            message = stringResource(R.string.dialog_delete_selected_folders_message),
+            onDismiss = { dialogState = HomeDialogState.None },
+            onConfirm = {
+                viewModel.deleteSelectedFolders()
+                dialogState = HomeDialogState.None
+            }
+        )
     }
 }
 
@@ -227,13 +283,6 @@ internal fun HomeScreen(
  * Обёртка над Context.getString для вызова из LaunchedEffect: messageResId
  * известен только в runtime (Flow-событие), поэтому stringResource не подходит —
  * это @Composable-функция, её нельзя вызывать из suspend-контекста.
- *
- * Линт LocalContextGetResourceValueCall ругается на context.getString в
- * @Composable-скоупе, потому что строка не обновится при смене локали. Здесь
- * это безопасно: LaunchedEffect(viewModel) перезапускается вместе с
- * Composable при смене конфигурации, а context в замыкании — всегда актуальный.
- * Суппресс локальный: правило по-прежнему ловит context.getString в композиции.
  */
 @SuppressLint("LocalContextGetResourceValueCall")
 private fun Context.getStringRes(@StringRes resId: Int): String = getString(resId)
-

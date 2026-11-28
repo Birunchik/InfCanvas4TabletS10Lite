@@ -19,9 +19,16 @@ import com.infinitecanvas.board.domain.model.Folder
 sealed interface HomeDialogState {
     data object None : HomeDialogState
     data object CreateFolder : HomeDialogState
+    // Новая доска: имя вводится в диалоге, затем ViewModel создаёт и открывает.
+    data object CreateBoard : HomeDialogState
     data class RenameFolder(val folder: Folder) : HomeDialogState
     data class RenameBoard(val board: BoardSummary) : HomeDialogState
     data class MoveBoard(val board: BoardSummary) : HomeDialogState
     data class DeleteBoard(val board: BoardSummary) : HomeDialogState
     data class DeleteFolder(val folder: Folder) : HomeDialogState
+    // Пакетное удаление при multi-select (несколько досок/папок).
+    data object DeleteSelectedBoards : HomeDialogState
+    data object DeleteSelectedFolders : HomeDialogState
+    // Переместить выделенные доски в папку (выбор папки в диалоге).
+    data object MoveSelectedBoards : HomeDialogState
 }

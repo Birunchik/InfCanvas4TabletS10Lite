@@ -15,16 +15,23 @@ import com.infinitecanvas.board.presentation.screen.home.card.BoardPreviewCard
 /**
  * Грид карточек досок. Адаптивные колонки (minSize = 250dp): на телефоне —
  * одна колонка, на планшете — 2-4 в зависимости от ширины.
+ *
+ * Долгое нажатие (через BoardPreviewCard) включает multi-select: id уходит в
+ * onToggleSelection, selectedBoardIds подсвечивает выбранные.
  */
 @Composable
 internal fun BoardsGrid(
     boards: List<BoardSummary>,
     folderNamesById: Map<Long, String>,
     showFolderLabel: Boolean,
+    selectedBoardIds: Set<Long>,
+    selectionMode: Boolean,
     contentPadding: PaddingValues,
     onOpenBoard: (Long) -> Unit,
+    onToggleSelection: (Long) -> Unit,
     onRequestRename: (BoardSummary) -> Unit,
     onRequestMove: (BoardSummary) -> Unit,
+    onRequestPin: (BoardSummary) -> Unit,
     onDelete: (BoardSummary) -> Unit
 ) {
     LazyVerticalGrid(
@@ -41,8 +48,6 @@ internal fun BoardsGrid(
             key = { it.id },
             contentType = { "board_card" }
         ) { board ->
-            // Метку папки показываем только в «Все доски»: внутри папки
-            // она дублировала бы заголовок.
             val folderLabel = if (showFolderLabel) {
                 board.folderId?.let { folderNamesById[it] }
             } else {
@@ -51,9 +56,13 @@ internal fun BoardsGrid(
             BoardPreviewCard(
                 board = board,
                 folderName = folderLabel,
+                isSelected = board.id in selectedBoardIds,
+                selectionMode = selectionMode,
                 onOpenBoard = { onOpenBoard(board.id) },
+                onToggleSelection = { onToggleSelection(board.id) },
                 onRequestRename = { onRequestRename(board) },
                 onRequestMove = { onRequestMove(board) },
+                onRequestPin = { onRequestPin(board) },
                 onRequestDelete = { onDelete(board) }
             )
         }

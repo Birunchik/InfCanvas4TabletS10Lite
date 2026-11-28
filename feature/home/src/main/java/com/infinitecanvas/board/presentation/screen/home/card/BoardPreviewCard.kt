@@ -1,7 +1,8 @@
 package com.infinitecanvas.board.presentation.screen.home.card
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +12,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.board.domain.model.BoardSummary
 import java.text.SimpleDateFormat
@@ -20,21 +22,26 @@ import java.util.Locale
 /**
  * Карточка доски в гриде: тонкий координатор.
  * Превью и нижняя панель — отдельные composable'ы, карточка только связывает их.
+ *
+ * Долгое нажатие включает режим выделения (onToggleSelection). Пока режим
+ * активен (selectionMode), одиночный клик тоже переключает выделение, а не
+ * открывает доску. Выбранная карточка подсвечивается рамкой.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BoardPreviewCard(
     board: BoardSummary,
     folderName: String?,
+    isSelected: Boolean,
+    selectionMode: Boolean,
     onOpenBoard: () -> Unit,
+    onToggleSelection: () -> Unit,
     onRequestRename: () -> Unit,
     onRequestMove: () -> Unit,
+    onRequestPin: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Форматтер зависит только от Locale, не от board.updatedAt — держим
-    // его отдельно, чтобы не пересоздавать на каждое обновление доски.
-    // (В прежней версии remember(board.updatedAt) пересобирал SimpleDateFormat
-    //  на каждую новую дату — комментарий там обещал обратное.)
     val dateFormatter = remember {
         SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
     }
@@ -45,11 +52,24 @@ internal fun BoardPreviewCard(
     OutlinedCard(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpenBoard),
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                // В режиме выделения клик переключает выделение, иначе открывает.
+                onClick = { if (selectionMode) onToggleSelection() else onOpenBoard() },
+                onLongClick = onToggleSelection
+            ),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = if (isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
         colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
         )
     ) {
         Column {
@@ -58,6 +78,8 @@ internal fun BoardPreviewCard(
                 title = board.title,
                 formattedDate = formattedDate,
                 folderName = folderName,
+                isPinned = board.isPinned,
+                onRequestPin = onRequestPin,
                 onRequestRename = onRequestRename,
                 onRequestMove = onRequestMove,
                 onRequestDelete = onRequestDelete

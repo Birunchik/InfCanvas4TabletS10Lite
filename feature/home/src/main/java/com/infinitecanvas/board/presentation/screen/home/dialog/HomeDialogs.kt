@@ -1,16 +1,27 @@
 package com.infinitecanvas.board.presentation.screen.home.dialog
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -23,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.feature.home.R
@@ -171,4 +183,153 @@ internal fun DeleteConfirmationDialog(
             }
         }
     )
+}
+
+/**
+ * Диалог ввода поиска: иконка поиска в TopAppBar открывает его вместо
+ * постоянного поля. Текст сразу идёт в onQueryChange (живой фильтр).
+ */
+@Composable
+internal fun SearchDialog(
+    initialQuery: String,
+    onDismiss: () -> Unit,
+    onQueryChange: (String) -> Unit
+) {
+    var query by remember { mutableStateOf(initialQuery) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.search_boards_hint)) },
+        text = {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    onQueryChange(it)
+                },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = { Text(stringResource(R.string.search_boards_hint)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+/**
+ * Диалог создания папки с выбором цвета иконки.
+ * onConfirm(name, colorArgb): colorArgb = null означает «без цвета».
+ */
+@Composable
+internal fun CreateFolderDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int?) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var selectedColor by remember { mutableStateOf<Int?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dialog_new_folder_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.dialog_folder_name_hint)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = stringResource(R.string.dialog_folder_color_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FolderColorDot(color = null, selected = selectedColor == null) {
+                        selectedColor = null
+                    }
+                    FOLDER_COLOR_CHOICES.forEach { color ->
+                        FolderColorDot(color = color, selected = selectedColor == color) {
+                            selectedColor = color
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(name, selectedColor) },
+                enabled = name.trim().isNotEmpty()
+            ) {
+                Text(stringResource(R.string.action_create))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+private val FOLDER_COLOR_CHOICES = listOf(
+    0xFFEF5350.toInt(), // красный
+    0xFFFFA726.toInt(), // оранжевый
+    0xFF66BB6A.toInt(), // зелёный
+    0xFF42A5F5.toInt(), // синий
+    0xFFAB47BC.toInt(), // фиолетовый
+    0xFFEC407A.toInt(), // розовый
+)
+
+@Composable
+private fun FolderColorDot(
+    color: Int?,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val size = 32.dp
+    Box(
+        modifier = Modifier
+            .size(size)
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                        CircleShape
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (color == null) {
+            Box(
+                modifier = Modifier
+                    .size(size - 8.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(size - 8.dp)
+                    .background(Color(color), CircleShape)
+            )
+        }
+    }
 }

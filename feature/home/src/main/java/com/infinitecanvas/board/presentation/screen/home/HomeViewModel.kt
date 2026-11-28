@@ -3,6 +3,8 @@ package com.infinitecanvas.board.presentation.screen.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.feature.home.R
+import com.infinitecanvas.board.domain.model.BoardSortOrder
+import com.infinitecanvas.board.domain.model.sortedForDisplay
 import com.infinitecanvas.board.domain.repository.BoardRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +21,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private fun <T> Set<T>.toggle(value: T): Set<T> =
+    if (value in this) this - value else this + value
+
 /**
  * Состояние экрана собирается одним combine: порядок эмита предсказуем,
  * а фильтр и поиск переживают пересоздание Activity.
@@ -30,6 +35,12 @@ internal class HomeViewModel(
 
     private val _selectedFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     private val _searchQuery = MutableStateFlow("")
+    private val _sortOrder = MutableStateFlow(BoardSortOrder.UPDATED_AT_DESC)
+    private val _selectedBoardIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _selectedFolderIds = MutableStateFlow<Set<Long>>(emptySet())
+    // Режим выделения: включается долгим нажатием, выключается когда набор пуст
+    // или кликом мимо объектов (clearSelection).
+    private val _selectionMode = MutableStateFlow(false)
 
     // Одноразовое событие: SharedFlow, а не StateFlow, иначе повторная навигация при рекомпозиции
     private val _openBoardEvents = MutableSharedFlow<Long>(
@@ -55,13 +66,16 @@ internal class HomeViewModel(
         }
     }
 
-    // Четыре источника: любой (папки, фильтр, поиск) пересобирает состояние целиком, без промежуточных мутаций
-    val uiState: StateFlow<HomeUiState> = combine(
+    // Пять источников данных + два набора выделения. combine на 7 потоков
+    // в kotlinx.coroutines нет (перегрузки до 5), поэтому собираем состояние
+    // из 5-поточного combine и отдельно добавляем выделение вторым combine.
+    private val contentState: StateFlow<HomeUiState> = combine(
         repository.observeFolders(),
         boardsFlow,
         _selectedFilter,
-        _searchQuery
-    ) { folders, boards, filter, query ->
+        _searchQuery,
+        _sortOrder
+    ) { folders, boards, filter, query, sortOrder ->
         // Папку могли удалить или переименовать извне: без сверки фильтр останется указывать на несуществующий id
         val syncedFilter = if (filter is FolderFilter.Custom) {
             val actualFolder = folders.find { it.id == filter.folderId }
@@ -84,9 +98,27 @@ internal class HomeViewModel(
 
         HomeUiState(
             folders = folders,
-            boards = filteredBoards,
+            boards = filteredBoards.sortedForDisplay(sortOrder),
             selectedFilter = syncedFilter,
-            searchQuery = query
+            searchQuery = query,
+            sortOrder = sortOrder
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HomeUiState()
+    )
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        contentState,
+        _selectedBoardIds,
+        _selectedFolderIds,
+        _selectionMode
+    ) { state, selectedBoardIds, selectedFolderIds, selectionMode ->
+        state.copy(
+            selectedBoardIds = selectedBoardIds,
+            selectedFolderIds = selectedFolderIds,
+            selectionMode = selectionMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -102,11 +134,94 @@ internal class HomeViewModel(
         _searchQuery.value = query
     }
 
-    fun createFolder(name: String) {
+    fun selectSortOrder(order: BoardSortOrder) {
+        _sortOrder.value = order
+    }
+
+    // --- Multi-select: доски и папки ---
+    //
+    // Долгое нажатие включает режим выделения и выбирает объект. Пока режим
+    // активен, одиночный клик по другому объекту переключает его выделение
+    // (без долгого нажатия); клик мимо (clearSelection) снимает всё и выходит.
+
+    // Долгое нажатие или клик в режиме выделения — один и тот же вход.
+    fun toggleBoardSelection(boardId: Long) {
+        _selectionMode.value = true
+        _selectedBoardIds.value = _selectedBoardIds.value.toggle(boardId)
+        _selectedFolderIds.value = emptySet()
+        // Если набор опустел (повторный тап снял единственный) — выходим из режима.
+        if (_selectedBoardIds.value.isEmpty()) {
+            _selectionMode.value = false
+        }
+    }
+
+    fun toggleFolderSelection(folderId: Long) {
+        _selectionMode.value = true
+        _selectedFolderIds.value = _selectedFolderIds.value.toggle(folderId)
+        _selectedBoardIds.value = emptySet()
+        if (_selectedFolderIds.value.isEmpty()) {
+            _selectionMode.value = false
+        }
+    }
+
+    fun clearSelection() {
+        _selectedBoardIds.value = emptySet()
+        _selectedFolderIds.value = emptySet()
+        _selectionMode.value = false
+    }
+
+    // Удаляет выделенные доски; если удаляемая доска была в фокусе — отпускаем.
+    fun deleteSelectedBoards() {
+        val ids = _selectedBoardIds.value
+        if (ids.isEmpty()) return
+        viewModelScope.launch(errorHandler) {
+            ids.forEach { repository.deleteBoard(it) }
+            _selectedBoardIds.value = emptySet()
+            _selectionMode.value = false
+        }
+    }
+
+    // Переносит все выделенные доски в папку (null — «без папки»).
+    fun moveSelectedBoardsToFolder(targetFolderId: Long?) {
+        val ids = _selectedBoardIds.value
+        if (ids.isEmpty()) return
+        viewModelScope.launch(errorHandler) {
+            ids.forEach { repository.moveBoardToFolder(it, targetFolderId) }
+            _selectedBoardIds.value = emptySet()
+            _selectionMode.value = false
+        }
+    }
+
+    // Закрепляет/открепляет все выделенные доски одним жестом.
+    fun pinSelectedBoards(isPinned: Boolean) {
+        val ids = _selectedBoardIds.value
+        if (ids.isEmpty()) return
+        viewModelScope.launch(errorHandler) {
+            ids.forEach { repository.setBoardPinned(it, isPinned) }
+            // Не снимаем выделение: пин — быстрая метка, можно продолжить выбирать.
+        }
+    }
+
+    // Удаляет выделенные папки; их доски перейдут в «без папки» (FK SET_NULL).
+    fun deleteSelectedFolders() {
+        val ids = _selectedFolderIds.value
+        if (ids.isEmpty()) return
+        viewModelScope.launch(errorHandler) {
+            ids.forEach { repository.deleteFolder(it) }
+            val filter = _selectedFilter.value
+            if (filter is FolderFilter.Custom && filter.folderId in ids) {
+                _selectedFilter.value = FolderFilter.All
+            }
+            _selectedFolderIds.value = emptySet()
+            _selectionMode.value = false
+        }
+    }
+
+    fun createFolder(name: String, colorArgb: Int? = null) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch(errorHandler) {
-            val newId = repository.createFolder(trimmed)
+            val newId = repository.createFolder(trimmed, colorArgb)
             repository.observeFolders()
                 .first { list -> list.any { it.id == newId } }
             _selectedFilter.value = FolderFilter.Custom(newId, trimmed)
@@ -131,13 +246,18 @@ internal class HomeViewModel(
         }
     }
 
-    fun createAndOpenBoard(defaultTitlePrefix: String) {
-        val targetFolderId = (_selectedFilter.value as? FolderFilter.Custom)?.folderId
+    // Создаёт доску с явным названием и сразу открывает её.
+    fun createAndOpenBoard(title: String) {
         viewModelScope.launch(errorHandler) {
-            val title = repository.getSuggestedBoardTitle(defaultTitlePrefix)
-            val boardId = repository.createBoard(title = title, folderId = targetFolderId)
+            val boardId = createBoardInternal(title)
             _openBoardEvents.tryEmit(boardId)
         }
+    }
+
+    // Атомарная вставка: источник истины для folderId из текущего фильтра.
+    private suspend fun createBoardInternal(title: String): Long {
+        val targetFolderId = (_selectedFilter.value as? FolderFilter.Custom)?.folderId
+        return repository.createBoard(title = title, folderId = targetFolderId)
     }
 
     fun renameBoard(boardId: Long, newTitle: String) {
@@ -151,6 +271,12 @@ internal class HomeViewModel(
     fun moveBoardToFolder(boardId: Long, targetFolderId: Long?) {
         viewModelScope.launch(errorHandler) {
             repository.moveBoardToFolder(boardId, targetFolderId)
+        }
+    }
+
+    fun setBoardPinned(boardId: Long, isPinned: Boolean) {
+        viewModelScope.launch(errorHandler) {
+            repository.setBoardPinned(boardId, isPinned)
         }
     }
 

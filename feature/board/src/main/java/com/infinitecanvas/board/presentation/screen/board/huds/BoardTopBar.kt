@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.board.huds
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,10 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.DividerDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -23,12 +24,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.infinitecanvas.feature.board.R
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CanvasTool
+import com.infinitecanvas.feature.board.R
 
 @Composable
 // Панель stateless: инструмент и цвет приходят из StateFlow, действия — колбэками;
@@ -79,13 +83,7 @@ internal fun BoardTopBar(
                 onSelectBrushType = onSelectBrushType
             )
 
-            HorizontalDivider(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(32.dp),
-                thickness = DividerDefaults.Thickness,
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
+            ToolbarDivider()
 
             ColorPickerSection(
                 selectedPresetIndex = selectedPresetIndex,
@@ -98,39 +96,27 @@ internal fun BoardTopBar(
                 onPinColor = onPinColor
             )
 
-            HorizontalDivider(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(32.dp),
-                thickness = DividerDefaults.Thickness,
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
+            ToolbarDivider()
 
             BrushSizeSlider(
                 currentSize = activeBrush.baseSize,
                 onSizeChanged = onSetBrushSize
             )
 
-            HorizontalDivider(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(32.dp),
-                thickness = DividerDefaults.Thickness,
-                color = MaterialTheme.colorScheme.outlineVariant
+            ToolbarDivider()
+
+            ToolIconToggle(
+                checked = activeTool == CanvasTool.ERASER,
+                onCheckedChange = onSelectEraser,
+                iconRes = R.drawable.ink_eraser,
+                contentDescription = stringResource(R.string.tool_eraser)
             )
 
-            FilterChip(
-                selected = activeTool == CanvasTool.ERASER,
-                onClick = onSelectEraser,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                label = { Text(stringResource(R.string.tool_eraser)) }
-            )
-
-            FilterChip(
-                selected = activeTool == CanvasTool.LASSO,
-                onClick = onSelectLasso,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                label = { Text(stringResource(R.string.tool_lasso)) }
+            ToolIconToggle(
+                checked = activeTool == CanvasTool.LASSO,
+                onCheckedChange = onSelectLasso,
+                iconRes = R.drawable.lasso_select,
+                contentDescription = stringResource(R.string.tool_lasso)
             )
 
             IconButton(
@@ -148,6 +134,17 @@ internal fun BoardTopBar(
 }
 
 @Composable
+private fun ToolbarDivider() {
+    HorizontalDivider(
+        modifier = Modifier
+            .width(1.dp)
+            .height(32.dp),
+        thickness = DividerDefaults.Thickness,
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
 // Подсветка чипа требует одновременно BRUSH и совпадения типа: при ERASER/LASSO
 // Brush.type сохраняется, но выбранным не должен выглядеть ни один чип.
 private fun BrushSelector(
@@ -155,21 +152,59 @@ private fun BrushSelector(
     activeBrush: Brush,
     onSelectBrushType: (BrushType) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            BrushType.BALLPOINT to R.string.brush_ballpoint,
-            BrushType.FOUNTAIN to R.string.brush_fountain,
-            //BrushType.PENCIL to R.string.brush_pencil,       // <--- ДОБАВЛЕНО
-            BrushType.MARKER to R.string.brush_marker,       // <--- ДОБАВЛЕНО
-            BrushType.HIGHLIGHTER to R.string.brush_highlighter
-        ).forEach { (type, labelRes) ->
-            FilterChip(
-                selected = activeTool == CanvasTool.BRUSH && activeBrush.type == type,
-                onClick = { onSelectBrushType(type) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                label = { Text(stringResource(labelRes)) }
+    val brushes: List<BrushSpec> = listOf(
+        BrushSpec(BrushType.BALLPOINT, R.drawable.stylus_pen, R.string.brush_ballpoint),
+        BrushSpec(BrushType.FOUNTAIN, R.drawable.stylus_fountain_pen, R.string.brush_fountain),
+        BrushSpec(BrushType.MARKER, R.drawable.stylus_pencil, R.string.brush_marker),
+        // BrushSpec(BrushType.MARKER, R.drawable.ink_marker, R.string.brush_marker),
+        BrushSpec(BrushType.HIGHLIGHTER, R.drawable.stylus_highlighter, R.string.brush_highlighter)
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        brushes.forEach { spec ->
+            ToolIconToggle(
+                checked = activeTool == CanvasTool.BRUSH && activeBrush.type == spec.type,
+                onCheckedChange = { onSelectBrushType(spec.type) },
+                iconRes = spec.iconRes,
+                contentDescription = stringResource(spec.labelRes)
             )
         }
+    }
+}
+
+private data class BrushSpec(
+    val type: BrushType,
+    val iconRes: Int,
+    val labelRes: Int
+)
+
+@Composable
+// Общий «тумблер-иконка» для всех инструментов: единый размер, скругление и
+// фон выбранного состояния — чтобы кисти, ластик и лассо выглядели одинаково.
+private fun ToolIconToggle(
+    checked: Boolean,
+    onCheckedChange: () -> Unit,
+    iconRes: Int,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    IconToggleButton(
+        checked = checked,
+        onCheckedChange = { onCheckedChange() },
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (checked) MaterialTheme.colorScheme.secondaryContainer
+                else Color.Transparent
+            )
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = contentDescription,
+            tint = if (checked) MaterialTheme.colorScheme.onSecondaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

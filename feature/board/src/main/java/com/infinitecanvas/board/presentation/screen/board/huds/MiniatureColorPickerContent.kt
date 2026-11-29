@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,11 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -50,8 +53,6 @@ internal fun MiniatureColorPickerContent(
     onPinColor: (Int) -> Unit,
     onDeleteColor: () -> Unit
 ) {
-    // initialColorInt — только стартовое значение: hsv ниже живут в отдельных
-    // mutableFloatStateOf и намеренно не синхронизируются с внешним цветом.
     val initialHsv = remember {
         FloatArray(3).apply { AndroidColor.colorToHSV(initialColorInt, this) }
     }
@@ -60,8 +61,6 @@ internal fun MiniatureColorPickerContent(
     var saturation by remember { mutableFloatStateOf(initialHsv[1]) }
     var value by remember { mutableFloatStateOf(initialHsv[2]) }
 
-    // Буфер переиспользуется, чтобы не аллоцировать FloatArray на каждый кадр drag;
-    // remember(hue, saturation, value) пересчитывает ARGB только при их изменении.
     val hsvBuffer = remember { FloatArray(3) }
     val currentInt = remember(hue, saturation, value) {
         hsvBuffer[0] = hue
@@ -82,8 +81,6 @@ internal fun MiniatureColorPickerContent(
         )
     }
 
-    // Градиенты зависят от текущих компонент: шкала насыщенности — от hue/value,
-    // шкала яркости — от hue/saturation, иначе ползунки показывали бы чужой цвет.
     val saturationGradientColors = remember(hue, value) {
         listOf(
             Color(AndroidColor.HSVToColor(floatArrayOf(hue, 0f, value))),
@@ -98,9 +95,26 @@ internal fun MiniatureColorPickerContent(
         )
     }
 
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    // Цвет с легким оттенком текущего выбранного цвета
+    val tintColor = Color(currentInt).copy(alpha = 0.3f).compositeOver(surfaceColor)
+
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)) // Обрезаем по скруглению
+            .drawBehind {
+                // Радиальный градиент: центр в правом нижнем углу
+                drawRect(
+                    brush = ComposeBrush.radialGradient(
+                        colors = listOf(tintColor, surfaceColor),
+                        center = Offset(size.width, size.height), // Правый нижний угол
+                        radius = size.maxDimension // Большой радиус для плавного перехода
+                    )
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -117,7 +131,7 @@ internal fun MiniatureColorPickerContent(
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.PushPin,
+                        imageVector = Icons.Default.Add, // Иконка Add
                         contentDescription = stringResource(R.string.action_pin_color),
                         tint = if (canPin) {
                             MaterialTheme.colorScheme.primary
@@ -189,8 +203,6 @@ internal fun MiniatureColorPickerContent(
 }
 
 @Composable
-// valueRange: hue — градусы 0..360, saturation/value — 0..1 (диапазоны HSVToColor).
-// Два pointerInput: tap и drag независимы и не перехватывают друг друга.
 private fun HsvGradientSlider(
     label: String,
     value: Float,
@@ -218,14 +230,24 @@ private fun HsvGradientSlider(
                 .height(28.dp)
                 .pointerInput(valueRange) {
                     detectTapGestures { offset ->
-                        val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val thumbWidthPx = 12.dp.toPx()
+                        val padding = thumbWidthPx / 2f
+                        val availableWidth = size.width - padding * 2f
+                        val f = if (availableWidth > 0f) {
+                            ((offset.x - padding) / availableWidth).coerceIn(0f, 1f)
+                        } else 0f
                         onValueChange(valueRange.start + f * (valueRange.endInclusive - valueRange.start))
                     }
                 }
                 .pointerInput(valueRange) {
                     detectDragGestures { change, _ ->
                         change.consume()
-                        val f = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val thumbWidthPx = 12.dp.toPx()
+                        val padding = thumbWidthPx / 2f
+                        val availableWidth = size.width - padding * 2f
+                        val f = if (availableWidth > 0f) {
+                            ((change.position.x - padding) / availableWidth).coerceIn(0f, 1f)
+                        } else 0f
                         onValueChange(valueRange.start + f * (valueRange.endInclusive - valueRange.start))
                     }
                 }
@@ -234,12 +256,14 @@ private fun HsvGradientSlider(
             val trackTop = (size.height - trackHeight) * 0.5f
             val cornerRadius = CornerRadius(trackHeight * 0.5f)
 
+            // 1. Обычный горизонтальный градиент для ползунков (как и был)
             drawRoundRect(
                 brush = ComposeBrush.horizontalGradient(gradientColors),
                 topLeft = Offset(0f, trackTop),
                 size = Size(size.width, trackHeight),
                 cornerRadius = cornerRadius
             )
+
             drawRoundRect(
                 color = borderColor,
                 topLeft = Offset(0f, trackTop),
@@ -248,22 +272,36 @@ private fun HsvGradientSlider(
                 style = Stroke(width = 1.dp.toPx())
             )
 
-            val thumbRadius = 10.dp.toPx()
-            // Бегунок ходит в пределах [radius, width-radius], чтобы кружок не вылезал
-            // за скруглённый трек на краях.
-            val thumbX = thumbRadius + fraction * (size.width - thumbRadius * 2f)
-            val thumbCenter = Offset(thumbX, size.height * 0.5f)
+            // 2. Современный бегунок (вертикальная капсула с тенью)
+            val thumbWidth = 12.dp.toPx()
+            val thumbHeight = 22.dp.toPx()
+            val thumbHalfWidth = thumbWidth / 2f
+            val thumbX = thumbHalfWidth + fraction * (size.width - thumbHalfWidth * 2f)
+            val thumbCenterY = size.height * 0.5f
 
-            drawCircle(
-                color = Color.White,
-                radius = thumbRadius,
-                center = thumbCenter
+            // Тень
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.15f),
+                topLeft = Offset(thumbX - thumbHalfWidth, thumbCenterY - thumbHeight / 2f + 2.dp.toPx()),
+                size = Size(thumbWidth, thumbHeight),
+                cornerRadius = CornerRadius(thumbHalfWidth)
             )
-            drawCircle(
-                color = Color(0xFF1F1F1F),
-                radius = thumbRadius,
-                center = thumbCenter,
-                style = Stroke(width = 2.dp.toPx())
+
+            // Капсула
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(thumbX - thumbHalfWidth, thumbCenterY - thumbHeight / 2f),
+                size = Size(thumbWidth, thumbHeight),
+                cornerRadius = CornerRadius(thumbHalfWidth)
+            )
+
+            // Обводка капсулы
+            drawRoundRect(
+                color = Color(0xFF1F1F1F).copy(alpha = 0.4f),
+                topLeft = Offset(thumbX - thumbHalfWidth, thumbCenterY - thumbHeight / 2f),
+                size = Size(thumbWidth, thumbHeight),
+                cornerRadius = CornerRadius(thumbHalfWidth),
+                style = Stroke(width = 1.dp.toPx())
             )
         }
     }

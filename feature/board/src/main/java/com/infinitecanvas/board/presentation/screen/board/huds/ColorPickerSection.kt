@@ -2,16 +2,20 @@ package com.infinitecanvas.board.presentation.screen.board.huds
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.feature.board.R
@@ -44,30 +50,33 @@ internal fun ColorPickerSection(
     // цвету открывает палитру, и правки пишутся в пресет, а не в кисть.
     var menuExpanded by remember { mutableStateOf(false) }
 
+    // Нулевой пресет — закреплён: его нельзя ни удалить, ни перекрасить.
+    val immutableIndex = 0
+
     Box {
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            presetColors.forEachIndexed { index, colorInt ->
-                val isSelected = activeBrushColor == colorInt
-                Box(
-                    modifier = Modifier
-                        .size(if (isSelected) 28.dp else 24.dp)
-                        .clip(CircleShape)
-                        .background(Color(colorInt))
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        // Двойной клик удаляет цвет (если пресетов >1), одиночный по выбранному открывает
-                        // редактор — поэтому удаление не повешено на долгое нажатие.
-                        .combinedClickable(
-                            onClick = {
-                                if (isSelected) {
+            // Пресеты прокручиваются по горизонтали; кнопка "+" при этом остаётся на месте.
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                presetColors.forEachIndexed { index, colorInt ->
+                    val isSelected = activeBrushColor == colorInt
+                    val isImmutable = index == immutableIndex
+                    Box(
+                        modifier = Modifier
+                            .size(if (isSelected) 28.dp else 24.dp)
+                            .clip(CircleShape)
+                            .background(Color(colorInt))
+                            .clickable {
+                                // Закреплённый пресет не редактируется — его можно только выбрать кистью.
+                                if (isSelected && !isImmutable) {
                                     onSelectPresetIndex(index)
                                     menuExpanded = true
                                 } else {
@@ -75,13 +84,24 @@ internal fun ColorPickerSection(
                                     onSelectPresetIndex(index)
                                 }
                             },
-                            onDoubleClick = {
-                                if (presetColors.size > 1) {
-                                    onRemovePresetColor(index)
-                                }
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Вместо обводки — галочка контрастного цвета к фону кружка.
+                        if (isSelected) {
+                            val tint = if (Color(colorInt).luminance() > 0.5f) {
+                                Color.Black
+                            } else {
+                                Color.White
                             }
-                        )
-                )
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             IconButton(
@@ -91,19 +111,19 @@ internal fun ColorPickerSection(
                 },
                 modifier = Modifier.size(36.dp)
             ) {
+                // Прозрачный кружок с обводкой — без заливки текущим цветом кисти.
                 Box(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(Color(activeBrushColor))
                         .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Palette,
+                        imageVector = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.action_open_palette),
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -112,25 +132,30 @@ internal fun ColorPickerSection(
         DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            modifier = Modifier
-                .width(276.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.width(276.dp),
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surface, // Возвращаем surface, чтобы тень работала корректно
+            shadowElevation = 2.dp, // Гораздо меньшая тень (по умолчанию обычно 3-6 dp)
+            tonalElevation = 0.dp   // Убираем дополнительную тональную тень Material 3
         ) {
-            // Пиннить можно только новый цвет, удалять — только существующий и не последний;
-            // кнопки именно неактивны, а не скрыты, чтобы меню не меняло высоту.
+            val isImmutablePreset = selectedPresetIndex == immutableIndex
+
+            // Пиннить можно только новый цвет; удалять — только существующий, не последний
+            // и не закреплённый; кнопки именно неактивны, а не скрыты, чтобы меню не меняло высоту.
             val canPin = selectedPresetIndex == null
-            val canDelete = selectedPresetIndex != null && presetColors.size > 1
+            val canDelete = selectedPresetIndex != null &&
+                    !isImmutablePreset &&
+                    presetColors.size > 1
 
             MiniatureColorPickerContent(
                 initialColorInt = activeBrushColor,
                 canPin = canPin,
                 canDelete = canDelete,
                 onColorChanged = { colorInt ->
-                    if (selectedPresetIndex != null) {
-                        onUpdatePresetColor(selectedPresetIndex, colorInt)
-                    } else {
-                        onSelectColor(colorInt)
+                    when {
+                        isImmutablePreset -> Unit
+                        selectedPresetIndex != null -> onUpdatePresetColor(selectedPresetIndex, colorInt)
+                        else -> onSelectColor(colorInt)
                     }
                 },
                 onPinColor = { colorInt ->

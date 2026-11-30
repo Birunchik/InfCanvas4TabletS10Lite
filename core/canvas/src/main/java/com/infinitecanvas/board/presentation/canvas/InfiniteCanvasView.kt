@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.CanvasTool
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
@@ -48,6 +49,9 @@ fun InfiniteCanvasView(
     selectionBounds: WorldBounds?,
     isZoomLocked: Boolean = false,
     allowFingerDrawing: Boolean = false,
+    cropMode: Boolean = false,
+    cropImageId: Long? = null,
+    cropInnerRect: CropRect = CropRect.FULL,
     onCanvasViewportSizeChanged: (widthPx: Int, heightPx: Int) -> Unit,
     /**
      * Источник id для коммитимого штриха — обязателен намеренно.
@@ -61,9 +65,13 @@ fun InfiniteCanvasView(
     onStrokeCommitted: (Stroke) -> Unit,
     onEraseStrokes: (Set<Long>) -> Unit,
     onStrokesSelected: (Set<Long>) -> Unit,
+    onLassoSelectionCommitted: (Set<Long>) -> Unit,
     onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
     onImageSelected: (Long?) -> Unit,
     onUpdateImageBounds: (imageId: Long, newBounds: WorldBounds) -> Unit,
+    onCropRectChanged: (CropRect) -> Unit,
+    onEraseSessionBegin: () -> Unit,
+    onEraseSessionEnd: () -> Unit,
     onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit,
     @SuppressLint("ModifierParameter") modifier: Modifier = Modifier,
     backgroundColor: Color = Color(0xFFF8F9FA),
@@ -84,15 +92,22 @@ fun InfiniteCanvasView(
         quadtree = quadtree,
         isZoomLocked = isZoomLocked,
         allowFingerDrawing = allowFingerDrawing,
+        cropMode = cropMode,
+        cropImageId = cropImageId,
+        cropInnerRect = cropInnerRect,
         renderState = renderState,
         interactionState = interactionState,
         nextStrokeId = nextStrokeId,
         onStrokeCommitted = onStrokeCommitted,
         onEraseStrokes = onEraseStrokes,
         onStrokesSelected = onStrokesSelected,
+        onLassoSelectionCommitted = onLassoSelectionCommitted,
         onMoveSelectedStrokes = onMoveSelectedStrokes,
         onImageSelected = onImageSelected,
         onUpdateImageBounds = onUpdateImageBounds,
+        onCropRectChanged = onCropRectChanged,
+        onEraseSessionBegin = onEraseSessionBegin,
+        onEraseSessionEnd = onEraseSessionEnd,
         onTransform = onTransform
     )
 
@@ -191,8 +206,7 @@ fun InfiniteCanvasView(
                 selectionDragDx = gestureHandler.selectionDragDx,
                 selectionDragDy = gestureHandler.selectionDragDy,
                 pathCache = renderState.pathCache,
-                draggedStrokesBuffer = renderState.draggedStrokesBuffer,
-                visibleWorldBounds = queryBounds
+                draggedStrokesBuffer = renderState.draggedStrokesBuffer
             )
 
             // 4. Активный (рисуемый сейчас) штрих
@@ -231,7 +245,7 @@ fun InfiniteCanvasView(
             selectedImageId = selectedImageId
         )
 
-        // 7. Экранные оверлеи: HUD фото, HUD лассо, курсор ластика
+        // 7. Экранные оверлеи: HUD фото, HUD лассо, курсор ластика, crop-рамка
         drawScreenOverlays(
             viewportState = viewportState,
             gestureHandler = gestureHandler,
@@ -239,6 +253,9 @@ fun InfiniteCanvasView(
             images = images,
             selectionBounds = selectionBounds,
             selectedStrokeIds = selectedStrokeIds,
+            cropMode = cropMode,
+            cropImageId = cropImageId,
+            cropInnerRect = cropInnerRect,
             screenDashEffect = renderState.screenDashEffect,
             imageHandleCorners = renderState.imageHandleCorners
         )

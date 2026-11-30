@@ -96,7 +96,7 @@ class Quadtree private constructor(
         candidatesBuffer: MutableList<Stroke>,
         hitIdsBuffer: MutableSet<Long>
     ): Set<Long> {
-        val maxHalfStrokePadding = 24.0 * HIGHLIGHTER_WIDTH_MULTIPLIER * 0.5
+        val maxHalfStrokePadding = 32.0 * HIGHLIGHTER_WIDTH_MULTIPLIER * 0.5
         val searchArea = WorldBounds.fromCenter(worldX, worldY, eraserRadius + maxHalfStrokePadding)
 
         candidatesBuffer.clear()
@@ -127,9 +127,7 @@ class Quadtree private constructor(
 
         val visualHalfWidth = when (stroke.brush.type) {
             BrushType.HIGHLIGHTER -> stroke.brush.baseSize * HIGHLIGHTER_WIDTH_MULTIPLIER * 0.5
-            BrushType.FOUNTAIN -> stroke.brush.baseSize * 0.55
             BrushType.BALLPOINT -> stroke.brush.baseSize * 0.5
-            BrushType.MARKER -> stroke.brush.baseSize * 0.6
         }
         val hitThreshold = radius + visualHalfWidth
 

@@ -5,9 +5,9 @@ import org.junit.Test
 
 class BrushCalculateWidthTest {
 
-    private fun width(type: BrushType, base: Float, pressure: Float, speed: Float = 0f): Float =
+    private fun width(type: BrushType, base: Float, pressure: Float): Float =
         Brush(type = type, baseSize = base, colorArgb = 0, opacity = 1f)
-            .calculateWidth(pressure, speed)
+            .calculateWidth(pressure)
 
     @Test
     fun `ballpoint scales with pressure`() {
@@ -17,29 +17,10 @@ class BrushCalculateWidthTest {
     }
 
     @Test
-    fun `marker scales with pressure`() {
-        assertThat(width(BrushType.MARKER, 100f, 0f)).isWithin(0.001f).of(98f)
-        assertThat(width(BrushType.MARKER, 100f, 1f)).isWithin(0.001f).of(103f)
-    }
-
-    @Test
     fun `highlighter ignores pressure and uses fixed multiplier`() {
         assertThat(width(BrushType.HIGHLIGHTER, 100f, 0f)).isWithin(0.001f).of(600f)
         assertThat(width(BrushType.HIGHLIGHTER, 100f, 0.5f)).isWithin(0.001f).of(600f)
         assertThat(width(BrushType.HIGHLIGHTER, 100f, 1f)).isWithin(0.001f).of(600f)
-    }
-
-    @Test
-    fun `fountain shrinks with speed`() {
-        assertThat(width(BrushType.FOUNTAIN, 100f, 0.5f, 0f)).isWithin(0.001f).of(100f)
-        // speed >= 2.2 → speedFactor = 0.42
-        assertThat(width(BrushType.FOUNTAIN, 100f, 0.5f, 2.2f)).isWithin(0.001f).of(42f)
-    }
-
-    @Test
-    fun `fountain scales with pressure`() {
-        assertThat(width(BrushType.FOUNTAIN, 100f, 0f)).isWithin(0.001f).of(40f)
-        assertThat(width(BrushType.FOUNTAIN, 100f, 1f)).isWithin(0.001f).of(160f)
     }
 
     @Test

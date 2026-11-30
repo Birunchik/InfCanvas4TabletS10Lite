@@ -8,6 +8,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import kotlin.math.hypot
@@ -266,4 +267,90 @@ internal class ImageGestureHandler(
             maxX = vp.worldToScreenX(bounds.maxX).toDouble(),
             maxY = vp.worldToScreenY(bounds.maxY).toDouble()
         )
+
+    // ── Crop (неразрушающая обрезка) ──
+
+    /**
+     * Ищет попадание в угол прямоугольника обрезки [inner] (нормализован внутри
+     * отображаемой картинки). В отличие от detectResizeCorner, работает по внутреннему
+     * прямоугольнику, а не по полным bounds картинки.
+     */
+    fun detectCropCorner(
+        screenPos: Offset,
+        image: BoardImage,
+        vp: ViewportState,
+        inner: CropRect
+    ): ImageResizeCorner? {
+        val sb = image.toScreenBounds(vp)
+        val cropBounds = WorldBounds(
+            minX = sb.minX + inner.minU.toDouble() * sb.width,
+            minY = sb.minY + inner.minV.toDouble() * sb.height,
+            maxX = sb.minX + inner.maxU.toDouble() * sb.width,
+            maxY = sb.minY + inner.maxV.toDouble() * sb.height
+        )
+        return detectResizeCorner(screenPos, cropBounds)
+    }
+
+    /**
+     * Перетаскивает угол прямоугольника обрезки. Итоговый [CropRect] — нормализован
+     * внутри отображаемой картинки (0..1); применяется он в ViewModel при выходе из
+     * crop-режима (композиция с текущим cropRect и пересчёт bounds).
+     */
+    suspend fun AwaitPointerEventScope.handleImageCrop(
+        pointerId: PointerId,
+        image: BoardImage,
+        corner: ImageResizeCorner,
+        initialInner: CropRect,
+        onCropRectChanged: (CropRect) -> Unit
+    ) {
+        val sb = image.toScreenBounds(viewportState())
+        val sbW = sb.width.coerceAtLeast(1e-3)
+        val sbH = sb.height.coerceAtLeast(1e-3)
+        var current = initialInner
+
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
+            if (change == null || !change.pressed) {
+                change?.consume()
+                break
+            }
+            val u = ((change.position.x.toDouble() - sb.minX) / sbW).toFloat().coerceIn(0f, 1f)
+            val v = ((change.position.y.toDouble() - sb.minY) / sbH).toFloat().coerceIn(0f, 1f)
+
+            val minU = current.minU
+            val minV = current.minV
+            val maxU = current.maxU
+            val maxV = current.maxV
+            current = when (corner) {
+                ImageResizeCorner.BOTTOM_RIGHT -> CropRect(
+                    minU, minV,
+                    u.coerceAtLeast(minU + MIN_CROP_NORM),
+                    v.coerceAtLeast(minV + MIN_CROP_NORM)
+                )
+                ImageResizeCorner.BOTTOM_LEFT -> CropRect(
+                    u.coerceAtMost(maxU - MIN_CROP_NORM), minV, maxU,
+                    v.coerceAtLeast(minV + MIN_CROP_NORM)
+                )
+                ImageResizeCorner.TOP_RIGHT -> CropRect(
+                    minU,
+                    v.coerceAtMost(maxV - MIN_CROP_NORM),
+                    u.coerceAtLeast(minU + MIN_CROP_NORM), maxV
+                )
+                ImageResizeCorner.TOP_LEFT -> CropRect(
+                    u.coerceAtMost(maxU - MIN_CROP_NORM),
+                    v.coerceAtMost(maxV - MIN_CROP_NORM),
+                    maxU, maxV
+                )
+            }
+            onCropRectChanged(current)
+            change.consume()
+        }
+    }
+
+    private companion object {
+        // Минимальный размер области обрезки в нормализованных координатах (5% картинки):
+        // ниже этого углы налезают друг на друга, и попадание становится неоднозначным.
+        const val MIN_CROP_NORM = 0.05f
+    }
 }

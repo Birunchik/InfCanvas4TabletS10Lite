@@ -12,12 +12,6 @@ import com.infinitecanvas.board.domain.model.WorldBounds
 // и маленький LRU заставлял бы перестраивать Path прямо в draw-фазе.
 private const val MAX_GEOMETRY_CACHE_ENTRIES = 1500
 
-internal class VariableStrokeSegment(
-    val path: Path,
-    val width: Float,
-    val bounds: WorldBounds
-)
-
 internal class CachedStrokeGeometry(
     val bounds: WorldBounds,
     val path: Path,
@@ -26,7 +20,6 @@ internal class CachedStrokeGeometry(
     val strokeWidth: Float = 0f,
     val singleDotCenter: Offset? = null,
     val singleDotRadius: Float = 0f,
-    val variableSegments: List<VariableStrokeSegment> = emptyList(),
     val brushType: BrushType? = null
 )
 
@@ -72,25 +65,7 @@ internal class StrokeGeometryCache {
             val shiftedDot = existing.singleDotCenter?.plus(offset)
 
             if (shiftedDot == null) {
-                if (existing.variableSegments.isNotEmpty()) {
-                    for (seg in existing.variableSegments) {
-                        seg.path.translate(offset)
-                    }
-                } else {
-                    existing.path.translate(offset)
-                }
-            }
-
-            val shiftedSegments = if (existing.variableSegments.isEmpty()) {
-                emptyList()
-            } else {
-                existing.variableSegments.map { seg ->
-                    VariableStrokeSegment(
-                        path = seg.path,
-                        width = seg.width,
-                        bounds = shiftBounds(seg.bounds, dx, dy)
-                    )
-                }
+                existing.path.translate(offset)
             }
 
             cache[id] = CachedStrokeGeometry(
@@ -101,7 +76,6 @@ internal class StrokeGeometryCache {
                 strokeWidth = existing.strokeWidth,
                 singleDotCenter = shiftedDot,
                 singleDotRadius = existing.singleDotRadius,
-                variableSegments = shiftedSegments,
                 brushType = existing.brushType
             )
         }

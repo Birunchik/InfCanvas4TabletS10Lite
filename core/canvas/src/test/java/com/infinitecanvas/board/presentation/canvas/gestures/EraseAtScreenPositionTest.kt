@@ -41,6 +41,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(50f, 50f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = mutableListOf<Stroke>(),
             hitIdsBuffer = mutableSetOf(),
             onErase = { eraseCalls += it }
@@ -59,6 +60,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(50f, 50f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = mutableListOf(),
             hitIdsBuffer = mutableSetOf(),
             onErase = { eraseCalls += it }
@@ -81,6 +83,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(50f, 50f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = mutableListOf(),
             hitIdsBuffer = mutableSetOf(),
             onErase = {}
@@ -103,6 +106,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(50f, 50f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = mutableListOf(),
             hitIdsBuffer = mutableSetOf(),
             onErase = {}
@@ -127,6 +131,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(50f, 100f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = mutableListOf(),
             hitIdsBuffer = mutableSetOf(),
             onErase = {}
@@ -156,6 +161,7 @@ class EraseAtScreenPositionTest {
             screenPos = Offset(0f, 0f),
             viewport = vp,
             quadtree = qt,
+            eraserScreenRadius = 18f,
             candidatesBuffer = expectedCandidates,
             hitIdsBuffer = expectedHitBuffer,
             onErase = {}
@@ -169,6 +175,15 @@ class EraseAtScreenPositionTest {
             "hitIdsBuffer должен быть тот же instance",
             hitBufferSlot.captured === expectedHitBuffer
         )
+    }
+
+    @Test
+    fun `eraser screen radius scales with brush size`() {
+        // 6.1: радиус ластика растёт с размером кисти; база 4px → 18px (старый дефолт).
+        assertEquals(18.0, eraserScreenRadiusPx(4f).toDouble(), EPS)
+        assertEquals(36.0, eraserScreenRadiusPx(8f).toDouble(), EPS)
+        assertEquals(144.0, eraserScreenRadiusPx(32f).toDouble(), EPS)
+        assertEquals(4.0, eraserScreenRadiusPx(0f).toDouble(), EPS)
     }
 
     private companion object {

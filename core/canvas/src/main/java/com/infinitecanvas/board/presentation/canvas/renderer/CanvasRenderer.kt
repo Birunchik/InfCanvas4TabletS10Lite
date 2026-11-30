@@ -12,12 +12,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
-import com.infinitecanvas.board.domain.model.BrushType
-import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.presentation.canvas.CachedStrokeGeometry
 import com.infinitecanvas.board.domain.model.BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG
-
-
 
 // Общий Paint для saveLayer: его alpha мутируется перед каждым highlighter'ом,
 // поэтому опираться на это поле между вызовами нельзя.
@@ -45,10 +41,7 @@ private fun getStroke(width: Float): Stroke {
     }
 }
 
-internal fun DrawScope.drawCachedGeometry(
-    geom: CachedStrokeGeometry,
-    visibleWorldBounds: WorldBounds? = null
-) {
+internal fun DrawScope.drawCachedGeometry(geom: CachedStrokeGeometry) {
     val dotCenter = geom.singleDotCenter
     if (dotCenter != null) {
         // Точка рисуется кружком: Path у неё пустой, и без раннего возврата мы бы попали в дорогие ветки впустую.
@@ -97,47 +90,7 @@ internal fun DrawScope.drawCachedGeometry(
         return
     }
 
-    if (geom.variableSegments.isNotEmpty()) {
-        for (i in geom.variableSegments.indices) {
-            val seg = geom.variableSegments[i]
-            if (visibleWorldBounds != null && !seg.bounds.intersects(visibleWorldBounds)) {
-                continue
-            }
-            drawPath(
-                path = seg.path,
-                color = geom.color,
-                style = getStroke(seg.width) // Используем кэш
-            )
-        }
-        return
-    }
-
-    // --- Логика для маркера (плоские концы) ---
-    if (geom.brushType == BrushType.MARKER) {
-        val markerStyle = Stroke(
-            width = geom.strokeWidth,
-            cap = StrokeCap.Square, // Квадратные концы
-            join = StrokeJoin.Bevel  // Более угловатые стыки
-        )
-        drawPath(
-            path = geom.path,
-            color = geom.color,
-            style = markerStyle
-        )
-        return
-    }
-
-    if (geom.brushType == BrushType.FOUNTAIN) {
-        drawPath(
-            path = geom.path,
-            color = geom.color,
-            style = androidx.compose.ui.graphics.drawscope.Fill
-        )
-        return
-    }
-
-
-    // --- Обычная отрисовка (BALLPOINT, MARKER) ---
+    // --- Обычная отрисовка (ручка) ---
     drawPath(
         path = geom.path,
         color = geom.color,

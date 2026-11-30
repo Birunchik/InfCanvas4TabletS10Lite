@@ -102,9 +102,13 @@ class InfiniteCanvasViewTest {
             onStrokeCommitted = onStrokeCommitted,
             onEraseStrokes = onEraseStrokes,
             onStrokesSelected = {},
+            onLassoSelectionCommitted = {},
             onMoveSelectedStrokes = { _, _ -> },
             onImageSelected = {},
             onUpdateImageBounds = { _, _ -> },
+            onCropRectChanged = {},
+            onEraseSessionBegin = {},
+            onEraseSessionEnd = {},
             onTransform = onTransform,
             modifier = modifier,
             backgroundColor = backgroundColor

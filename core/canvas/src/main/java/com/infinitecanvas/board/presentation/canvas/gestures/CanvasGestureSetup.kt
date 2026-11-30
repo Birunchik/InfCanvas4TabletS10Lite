@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.CanvasTool
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
@@ -32,15 +33,22 @@ internal fun rememberCanvasGestureHandler(
     quadtree: Quadtree,
     isZoomLocked: Boolean,
     allowFingerDrawing: Boolean,
+    cropMode: Boolean,
+    cropImageId: Long?,
+    cropInnerRect: CropRect,
     renderState: CanvasRenderState,
     interactionState: CanvasInteractionState,
     nextStrokeId: () -> Long,
     onStrokeCommitted: (Stroke) -> Unit,
     onEraseStrokes: (Set<Long>) -> Unit,
     onStrokesSelected: (Set<Long>) -> Unit,
+    onLassoSelectionCommitted: (Set<Long>) -> Unit,
     onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
     onImageSelected: (Long?) -> Unit,
     onUpdateImageBounds: (Long, WorldBounds) -> Unit,
+    onCropRectChanged: (CropRect) -> Unit,
+    onEraseSessionBegin: () -> Unit,
+    onEraseSessionEnd: () -> Unit,
     onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit
 ): CanvasGestureHandler {
     // Handler создаётся один раз (remember без ключей), поэтому все изменяемые входы
@@ -55,6 +63,9 @@ internal fun rememberCanvasGestureHandler(
     val currentQuadtree by rememberUpdatedState(quadtree)
     val currentIsZoomLocked by rememberUpdatedState(isZoomLocked)
     val currentAllowFinger by rememberUpdatedState(allowFingerDrawing)
+    val currentCropMode by rememberUpdatedState(cropMode)
+    val currentCropImageId by rememberUpdatedState(cropImageId)
+    val currentCropInnerRect by rememberUpdatedState(cropInnerRect)
 
     // rememberUpdatedState: генератор id приходит из ViewModel и теоретически может
     // смениться; handler создаётся один раз, поэтому читаем актуальную ссылку.
@@ -68,9 +79,13 @@ internal fun rememberCanvasGestureHandler(
         onEraseStrokes(erasedIds)
     }
     val currentOnSelect by rememberUpdatedState(onStrokesSelected)
+    val currentOnLassoSelect by rememberUpdatedState(onLassoSelectionCommitted)
     val currentOnMoveSelected by rememberUpdatedState(onMoveSelectedStrokes)
     val currentOnImageSelected by rememberUpdatedState(onImageSelected)
     val currentOnUpdateImageBounds by rememberUpdatedState(onUpdateImageBounds)
+    val currentOnCropRectChanged by rememberUpdatedState(onCropRectChanged)
+    val currentOnEraseSessionBegin by rememberUpdatedState(onEraseSessionBegin)
+    val currentOnEraseSessionEnd by rememberUpdatedState(onEraseSessionEnd)
     val currentOnTransform by rememberUpdatedState(onTransform)
 
     return remember {
@@ -87,13 +102,20 @@ internal fun rememberCanvasGestureHandler(
             quadtree = { currentQuadtree },
             isZoomLocked = { currentIsZoomLocked },
             allowFingerDrawing = { currentAllowFinger },
+            cropMode = { currentCropMode },
+            cropImageId = { currentCropImageId },
+            cropInnerRect = { currentCropInnerRect },
             nextStrokeId = { currentNextStrokeId() },
             onStrokeCommitted = currentOnCommit,
             onEraseStrokes = currentOnErase,
             onStrokesSelected = currentOnSelect,
+            onLassoSelectionCommitted = currentOnLassoSelect,
             onMoveSelectedStrokes = currentOnMoveSelected,
             onImageSelected = currentOnImageSelected,
             onUpdateImageBounds = currentOnUpdateImageBounds,
+            onCropRectChanged = currentOnCropRectChanged,
+            onEraseSessionBegin = currentOnEraseSessionBegin,
+            onEraseSessionEnd = currentOnEraseSessionEnd,
             onTransform = currentOnTransform,
             onStateChanged = { renderState.invalidate() }
         )

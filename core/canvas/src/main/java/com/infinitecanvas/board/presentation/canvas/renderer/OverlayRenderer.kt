@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.presentation.canvas.CanvasGestureHandler
@@ -22,6 +23,7 @@ private val ColorSelectionFill = Color(0x141B6EF3)
 private val ColorSelectionBorder = Color(0xFF276DE8)
 private val ColorEraserCursor = Color(0x33838383)
 private val ColorEraserCursorBorder = Color(0xFF6E6E6E)
+private val ColorCropDim = Color(0x66000000)
 
 internal fun DrawScope.drawScreenOverlays(
     viewportState: ViewportState,
@@ -30,11 +32,15 @@ internal fun DrawScope.drawScreenOverlays(
     images: List<BoardImage>,
     selectionBounds: WorldBounds?,
     selectedStrokeIds: Set<Long>,
+    cropMode: Boolean,
+    cropImageId: Long?,
+    cropInnerRect: CropRect,
     screenDashEffect: PathEffect,
     imageHandleCorners: FloatArray
 ) {
-    // 1. HUD выделенной фотографии (рамка + маркеры)
-    if (selectedImageId != null) {
+    // 1. HUD выделенной фотографии (рамка + маркеры). В crop-режиме вместо неё
+    // рисуется crop-рамка (ниже), поэтому обычный HUD выделения скрываем.
+    if (selectedImageId != null && !cropMode) {
         val selImg = images.firstOrNull { it.id == selectedImageId }
         if (selImg != null) {
             val b = if (gestureHandler.previewImageId == selImg.id &&
@@ -106,14 +112,68 @@ internal fun DrawScope.drawScreenOverlays(
         )
     }
 
-    // 3. Курсор ластика
+    // 3. Crop-рамка (модальный режим обрезки): затемняем область вне выбранного прямоугольника,
+    // рисуем рамку и угловые маркеры.
+    if (cropMode && cropImageId != null) {
+        val cropImg = images.firstOrNull { it.id == cropImageId }
+        if (cropImg != null) {
+            val left = if (cropImg.isPinned) cropImg.bounds.minX.toFloat() else viewportState.worldToScreenX(cropImg.bounds.minX)
+            val top = if (cropImg.isPinned) cropImg.bounds.minY.toFloat() else viewportState.worldToScreenY(cropImg.bounds.minY)
+            val right = if (cropImg.isPinned) cropImg.bounds.maxX.toFloat() else viewportState.worldToScreenX(cropImg.bounds.maxX)
+            val bottom = if (cropImg.isPinned) cropImg.bounds.maxY.toFloat() else viewportState.worldToScreenY(cropImg.bounds.maxY)
+
+            val width = right - left
+            val height = bottom - top
+            val cropLeft = left + cropInnerRect.minU * width
+            val cropTop = top + cropInnerRect.minV * height
+            val cropRight = left + cropInnerRect.maxU * width
+            val cropBottom = top + cropInnerRect.maxV * height
+
+            // Затемнение вне прямоугольника обрезки (4 полосы).
+            drawRect(ColorCropDim, Offset(left, top), Size(width, (cropTop - top).coerceAtLeast(0f)))
+            drawRect(ColorCropDim, Offset(left, cropBottom), Size(width, (bottom - cropBottom).coerceAtLeast(0f)))
+            drawRect(ColorCropDim, Offset(left, cropTop), Size((cropLeft - left).coerceAtLeast(0f), (cropBottom - cropTop).coerceAtLeast(0f)))
+            drawRect(ColorCropDim, Offset(cropRight, cropTop), Size((right - cropRight).coerceAtLeast(0f), (cropBottom - cropTop).coerceAtLeast(0f)))
+
+            // Рамка области обрезки.
+            drawRect(
+                color = ColorSelectionBlue,
+                topLeft = Offset(cropLeft, cropTop),
+                size = Size((cropRight - cropLeft).coerceAtLeast(1f), (cropBottom - cropTop).coerceAtLeast(1f)),
+                style = Stroke(width = 2.dp.toPx())
+            )
+
+            val handleRadius = 7.dp.toPx()
+            val handleStroke = 2.5.dp.toPx()
+            val corners = floatArrayOf(
+                cropLeft, cropTop,
+                cropRight, cropTop,
+                cropLeft, cropBottom,
+                cropRight, cropBottom
+            )
+            var i = 0
+            while (i < corners.size) {
+                val cornerOffset = Offset(corners[i], corners[i + 1])
+                drawCircle(color = Color.White, radius = handleRadius, center = cornerOffset)
+                drawCircle(
+                    color = ColorSelectionBlue,
+                    radius = handleRadius,
+                    center = cornerOffset,
+                    style = Stroke(width = handleStroke)
+                )
+                i += 2
+            }
+        }
+    }
+
+    // 4. Курсор ластика
     val cursor = gestureHandler.eraserScreenPos
-    // Радиус 22 px — визуальный ориентир, а не точная зона: world-радиус ластика равен 18/scale.
     if (cursor != null) {
-        drawCircle(color = ColorEraserCursor, radius = 22f, center = cursor)
+        val radius = gestureHandler.eraserScreenRadius
+        drawCircle(color = ColorEraserCursor, radius = radius, center = cursor)
         drawCircle(
             color = ColorEraserCursorBorder,
-            radius = 22f,
+            radius = radius,
             center = cursor,
             style = Stroke(width = 2f)
         )

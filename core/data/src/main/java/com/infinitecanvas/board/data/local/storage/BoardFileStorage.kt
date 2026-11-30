@@ -2,8 +2,10 @@ package com.infinitecanvas.board.data.local.storage
 
 import android.content.Context
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.BoardSettings
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
@@ -23,6 +25,10 @@ import kotlinx.coroutines.withContext
  *
  * Формат: DataOutputStream (big-endian), порядок полей фиксирован. Поддерживается
  * только текущая версия раскладки — обратная совместимость удалена.
+ *
+ * Тип кисти пишется стабильным кодом (не `ordinal`): перестановка констант
+ * `BrushType` не меняет смысл уже сохранённых досок. Неизвестный/устаревший
+ * код читается как ручка (BALLPOINT).
  */
 class BoardFileStorage(context: Context) {
 
@@ -32,7 +38,8 @@ class BoardFileStorage(context: Context) {
     data class StoredCanvasPayload(
         val strokes: List<Stroke>,
         val images: List<BoardImage>,
-        val viewport: ViewportState
+        val viewport: ViewportState,
+        val settings: BoardSettings = BoardSettings()
     )
 
     fun getThumbnailFile(boardId: Long): File = File(thumbsDir, "thumb_$boardId.webp")
@@ -46,14 +53,15 @@ class BoardFileStorage(context: Context) {
         boardId: Long,
         strokes: List<Stroke>,
         images: List<BoardImage>,
-        viewport: ViewportState
+        viewport: ViewportState,
+        settings: BoardSettings = BoardSettings()
     ) = withContext(Dispatchers.IO) {
         val targetFile = getBoardFile(boardId)
         val tempFile = File(boardsDir, "board_$boardId.tmp")
 
         DataOutputStream(BufferedOutputStream(FileOutputStream(tempFile), 32 * 1024)).use { out ->
-            // Порядок полей — часть контракта файла: viewport → штрихи → изображения.
-            // Внутри штриха brush.ordinal пишется Int, поэтому enum нельзя переставлять.
+            // Порядок полей — часть контракта файла: viewport → штрихи → изображения → настройки.
+            // Тип кисти — стабильный код (см. brushTypeCode), а не ordinal.
             out.writeInt(MAGIC_HEADER)
             out.writeInt(FORMAT_VERSION)
 
@@ -68,7 +76,7 @@ class BoardFileStorage(context: Context) {
                 val s = strokes[i]
                 out.writeLong(s.id)
 
-                out.writeInt(s.brush.type.ordinal)
+                out.writeInt(brushTypeCode(s.brush.type))
                 out.writeInt(s.brush.colorArgb)
                 out.writeFloat(s.brush.baseSize)
                 out.writeFloat(s.brush.opacity)
@@ -101,7 +109,19 @@ class BoardFileStorage(context: Context) {
                 out.writeDouble(img.bounds.maxY)
                 out.writeInt(img.zIndex)
                 out.writeBoolean(img.isPinned)
+                out.writeFloat(img.cropRect.minU)
+                out.writeFloat(img.cropRect.minV)
+                out.writeFloat(img.cropRect.maxU)
+                out.writeFloat(img.cropRect.maxV)
             }
+
+            // Настройки доски (палитра + размер кисти) — в конце, после изображений.
+            val palette = settings.palette
+            out.writeInt(palette.size)
+            for (i in palette.indices) {
+                out.writeInt(palette[i])
+            }
+            out.writeFloat(settings.brushSize)
 
             out.flush()
         }
@@ -137,9 +157,6 @@ class BoardFileStorage(context: Context) {
                 scale = input.readDouble()
             )
 
-            // ordinal из файла может выйти за границы enum (повреждённый файл):
-            // coerceIn предотвращает краш ценой подмены типа последним элементом.
-            val brushTypes = BrushType.entries
             // coerceIn: без clamp на мусорный счётчик ArrayList(huge) бросит
             // OOM/IllegalCapacity до того, как EOFException поймает мусор.
             val strokeCount = input.readInt().coerceIn(0, MAX_STROKE_COUNT)
@@ -147,13 +164,13 @@ class BoardFileStorage(context: Context) {
 
             for (i in 0 until strokeCount) {
                 val id = input.readLong()
-                val rawTypeOrdinal = input.readInt()
+                val rawTypeCode = input.readInt()
                 val colorArgb = input.readInt()
                 val baseSize = input.readFloat()
                 val opacity = input.readFloat()
 
                 val brush = Brush(
-                    type = brushTypes[rawTypeOrdinal.coerceIn(0, brushTypes.lastIndex)],
+                    type = brushTypeFromCode(rawTypeCode),
                     colorArgb = colorArgb,
                     baseSize = baseSize,
                     opacity = opacity
@@ -203,12 +220,31 @@ class BoardFileStorage(context: Context) {
                             maxY = input.readDouble()
                         ),
                         zIndex = input.readInt(),
-                        isPinned = input.readBoolean()
+                        isPinned = input.readBoolean(),
+                        cropRect = CropRect(
+                            minU = input.readFloat(),
+                            minV = input.readFloat(),
+                            maxU = input.readFloat(),
+                            maxV = input.readFloat()
+                        )
                     )
                 )
             }
 
-            StoredCanvasPayload(strokes = strokes, images = images, viewport = viewport)
+            // Настройки доски идут после изображений; отсутствие секции в повреждённом
+            // файле приведёт к EOFException, а не к молчаливому пустому значению.
+            val paletteCount = input.readInt().coerceIn(0, MAX_PALETTE_COUNT)
+            val palette = ArrayList<Int>(paletteCount)
+            for (i in 0 until paletteCount) {
+                palette.add(input.readInt())
+            }
+            val brushSize = input.readFloat()
+            val settings = BoardSettings(
+                palette = palette.ifEmpty { BoardSettings.DEFAULT_PALETTE },
+                brushSize = brushSize.coerceIn(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE)
+            )
+
+            StoredCanvasPayload(strokes = strokes, images = images, viewport = viewport, settings = settings)
         }
     }
 
@@ -219,14 +255,37 @@ class BoardFileStorage(context: Context) {
 
     // MAGIC — "ICB1" в big-endian. FORMAT_VERSION — единственная поддерживаемая
     // раскладка; файлы с другим номером версии читаются как пустая доска.
+    // v2 добавил в конец (после изображений) настройки доски (палитра + размер кисти)
+    // и cropRect к каждой картинке. Совместимость с v1 не поддерживается намеренно.
     private companion object {
         const val MAGIC_HEADER = 0x49434231 // "ICB1"
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
 
         // Верхние границы для счётчиков из файла. Реальные доски далеко ниже,
         // но и мусор из повреждённого файла не должен приводить к OOM.
         const val MAX_STROKE_COUNT = 1_000_000
         const val MAX_POINT_COUNT = 1_000_000
         const val MAX_IMAGE_COUNT = 10_000
+        const val MAX_PALETTE_COUNT = 10
+
+        // Клампы настроек, читаемых из файла.
+        const val MIN_BRUSH_SIZE = 4f
+        const val MAX_BRUSH_SIZE = 32f
+
+        // Стабильные коды типов кистей в файле. НЕ ordinal: enum можно переставлять.
+        // Код 3 сохранён за выделителем, чтобы старые доски читались без миграции.
+        const val CODE_BALLPOINT = 0
+        const val CODE_HIGHLIGHTER = 3
+
+        fun brushTypeCode(type: BrushType): Int = when (type) {
+            BrushType.BALLPOINT -> CODE_BALLPOINT
+            BrushType.HIGHLIGHTER -> CODE_HIGHLIGHTER
+        }
+
+        // Неизвестный/устаревший код → ручка: старые доски не теряют штрихи.
+        fun brushTypeFromCode(code: Int): BrushType = when (code) {
+            CODE_HIGHLIGHTER -> BrushType.HIGHLIGHTER
+            else -> BrushType.BALLPOINT
+        }
     }
 }

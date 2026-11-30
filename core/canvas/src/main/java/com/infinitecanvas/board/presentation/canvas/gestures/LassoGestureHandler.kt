@@ -12,10 +12,9 @@ import com.infinitecanvas.board.presentation.canvas.CanvasInteractionState
 internal class LassoGestureHandler(
     private val viewportState: () -> ViewportState,
     private val quadtree: () -> Quadtree,
-    private val selectedStrokeIds: () -> Set<Long>,
     private val selectedImageId: () -> Long?,
     private val interactionState: CanvasInteractionState,
-    private val onStrokesSelected: (Set<Long>) -> Unit,
+    private val onLassoSelectionCommitted: (Set<Long>) -> Unit,
     private val onImageSelected: (Long?) -> Unit,
     private val onStateChanged: () -> Unit
 ) {
@@ -26,7 +25,9 @@ internal class LassoGestureHandler(
         firstDown: PointerInputChange,
         pointerId: PointerId
     ) {
-        if (selectedStrokeIds().isNotEmpty()) onStrokesSelected(emptySet())
+        // Картинку снимаем с выделения сразу (лассо работает со штрихами); выделение
+        // штрихов НЕ трогаем — итоговое выделение фиксируется только по отпусканию
+        // (см. onLassoSelectionCommitted), чтобы undo/redo видел состояние «до лассо».
         if (selectedImageId() != null) onImageSelected(null)
 
         lassoPoints.clear()
@@ -44,7 +45,7 @@ internal class LassoGestureHandler(
                     change.consume()
                 }
                 val foundIds = LassoSelector.findSelectedStrokeIds(lassoPoints, quadtree())
-                onStrokesSelected(foundIds)
+                onLassoSelectionCommitted(foundIds)
                 lassoPoints.clear()
                 lassoWorldPath.reset()
                 onStateChanged()

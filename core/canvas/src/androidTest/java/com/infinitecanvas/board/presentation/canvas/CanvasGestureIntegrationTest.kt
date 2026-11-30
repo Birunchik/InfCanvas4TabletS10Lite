@@ -100,6 +100,7 @@ class CanvasGestureIntegrationTest {
         onStrokeCommitted: (Stroke) -> Unit = {},
         onEraseStrokes: (Set<Long>) -> Unit = {},
         onStrokesSelected: (Set<Long>) -> Unit = {},
+        onLassoSelectionCommitted: (Set<Long>) -> Unit = {},
         onImageSelected: (Long?) -> Unit = {},
         onUpdateImageBounds: (Long, WorldBounds) -> Unit = { _, _ -> },
         onTransform: (Float, Float, Float, Float, Float) -> Unit = { _, _, _, _, _ -> },
@@ -122,9 +123,13 @@ class CanvasGestureIntegrationTest {
             onStrokeCommitted = onStrokeCommitted,
             onEraseStrokes = onEraseStrokes,
             onStrokesSelected = onStrokesSelected,
+            onLassoSelectionCommitted = onLassoSelectionCommitted,
             onMoveSelectedStrokes = { _, _ -> },
             onImageSelected = onImageSelected,
             onUpdateImageBounds = onUpdateImageBounds,
+            onCropRectChanged = {},
+            onEraseSessionBegin = {},
+            onEraseSessionEnd = {},
             onTransform = onTransform,
             modifier = Modifier.size(400.dp).testTag("canvas"),
         )
@@ -310,7 +315,7 @@ class CanvasGestureIntegrationTest {
                 quadtree = quadtree,
                 activeTool = CanvasTool.LASSO,
                 allowFingerDrawing = true,
-                onStrokesSelected = { selections += it }
+                onLassoSelectionCommitted = { selections += it }
             )
         }
         compose.waitForIdle()
@@ -331,15 +336,15 @@ class CanvasGestureIntegrationTest {
     }
 
     @Test
-    fun lasso_onStart_clearsSelection() {
-        // Начинаем с непустым выделением. Первый же onStrokesSelected должен быть emptySet().
+    fun lasso_onEmptyArea_deselects() {
+        // Лассо без штрихов внутри → onLassoSelectionCommitted(emptySet()), т.е. снятие выделения.
         val selections = mutableListOf<Set<Long>>()
         compose.setContent {
             CanvasUnderTest(
                 activeTool = CanvasTool.LASSO,
                 allowFingerDrawing = true,
                 selectedStrokeIds = setOf(99L),
-                onStrokesSelected = { selections += it }
+                onLassoSelectionCommitted = { selections += it }
             )
         }
         compose.waitForIdle()
@@ -353,11 +358,11 @@ class CanvasGestureIntegrationTest {
         compose.waitForIdle()
         awaitCanvas()
 
-        assertTrue("должна быть очистка при старте", selections.isNotEmpty())
+        assertTrue("должно быть хотя бы одно снятие выделения", selections.isNotEmpty())
         assertEquals(
-            "первый вызов onStrokesSelected — очистка",
+            "пустое лассо даёт пустой набор",
             emptySet<Long>(),
-            selections.first()
+            selections.last()
         )
     }
 

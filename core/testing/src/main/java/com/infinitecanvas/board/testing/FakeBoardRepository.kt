@@ -2,6 +2,7 @@ package com.infinitecanvas.board.testing
 
 import com.infinitecanvas.board.domain.model.BoardDocument
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.BoardSettings
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.domain.model.Stroke
@@ -58,7 +59,8 @@ class FakeBoardRepository : BoardRepository {
         val strokes: List<Stroke>,
         val images: List<BoardImage>,
         val viewport: ViewportState,
-        val thumbnailPath: String?
+        val thumbnailPath: String?,
+        val settings: BoardSettings
     )
 
     override fun observeFolders(): Flow<List<Folder>> = foldersFlow.asStateFlow()
@@ -105,12 +107,13 @@ class FakeBoardRepository : BoardRepository {
         strokes: List<Stroke>,
         images: List<BoardImage>,
         viewport: ViewportState,
-        thumbnailPath: String?
+        thumbnailPath: String?,
+        settings: BoardSettings
     ) {
         // await() до записи: если тест не отпустил gate, saveCalls остаётся пуст —
         // это и есть точка наблюдения для NonCancellable-сценария.
         saveGate?.await()
-        saveCalls += SaveCall(boardId, strokes, images, viewport, thumbnailPath)
+        saveCalls += SaveCall(boardId, strokes, images, viewport, thumbnailPath, settings)
     }
 
     override suspend fun renameBoard(boardId: Long, newTitle: String) {

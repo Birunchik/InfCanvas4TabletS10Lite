@@ -7,9 +7,13 @@ data class BoardImage(
     val fileName: String,
     val bounds: WorldBounds,
     val zIndex: Int = 0,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val cropRect: CropRect = CropRect.FULL
 ) {
     val width: Double get() = bounds.maxX - bounds.minX
     val height: Double get() = bounds.maxY - bounds.minY
     fun resized(newBounds: WorldBounds): BoardImage = copy(bounds = newBounds)
+
+    /** Копия с новым прямоугольником обрезки (не меняет bounds). */
+    fun cropped(newCropRect: CropRect): BoardImage = copy(cropRect = newCropRect)
 }

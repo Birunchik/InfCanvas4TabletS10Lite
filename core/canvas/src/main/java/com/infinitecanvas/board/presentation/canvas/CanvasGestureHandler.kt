@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.CanvasTool
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
@@ -21,6 +22,8 @@ import com.infinitecanvas.board.presentation.canvas.gestures.SelectionGestureHan
 import com.infinitecanvas.board.presentation.canvas.gestures.StrokeOrEraserGestureHandler
 import com.infinitecanvas.board.presentation.canvas.gestures.StylusButtonManager
 import com.infinitecanvas.board.presentation.canvas.gestures.ViewportGestureHandler
+import com.infinitecanvas.board.presentation.canvas.gestures.consumeUntilAllUp
+import com.infinitecanvas.board.presentation.canvas.gestures.eraserScreenRadiusPx
 import com.infinitecanvas.board.presentation.canvas.renderer.CanvasRenderState
 
 /**
@@ -40,13 +43,20 @@ internal class CanvasGestureHandler(
     private val quadtree: () -> Quadtree,
     private val isZoomLocked: () -> Boolean,
     private val allowFingerDrawing: () -> Boolean,
+    private val cropMode: () -> Boolean,
+    private val cropImageId: () -> Long?,
+    private val cropInnerRect: () -> CropRect,
     private val nextStrokeId: () -> Long,
     private val onStrokeCommitted: (Stroke) -> Unit,
     private val onEraseStrokes: (Set<Long>) -> Unit,
     private val onStrokesSelected: (Set<Long>) -> Unit,
+    private val onLassoSelectionCommitted: (Set<Long>) -> Unit,
     private val onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
     private val onImageSelected: (Long?) -> Unit,
     private val onUpdateImageBounds: (imageId: Long, newBounds: WorldBounds) -> Unit,
+    private val onCropRectChanged: (CropRect) -> Unit,
+    private val onEraseSessionBegin: () -> Unit,
+    private val onEraseSessionEnd: () -> Unit,
     private val onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit,
     private val onStateChanged: () -> Unit
 ) {
@@ -69,10 +79,9 @@ internal class CanvasGestureHandler(
     private val lassoHandler = LassoGestureHandler(
         viewportState = viewportState,
         quadtree = quadtree,
-        selectedStrokeIds = selectedStrokeIds,
         selectedImageId = selectedImageId,
         interactionState = interactionState,
-        onStrokesSelected = onStrokesSelected,
+        onLassoSelectionCommitted = onLassoSelectionCommitted,
         onImageSelected = onImageSelected,
         onStateChanged = onStateChanged
     )
@@ -91,6 +100,8 @@ internal class CanvasGestureHandler(
         onEraseStrokes = onEraseStrokes,
         onImageSelected = onImageSelected,
         onTransform = onTransform,
+        onEraseSessionBegin = onEraseSessionBegin,
+        onEraseSessionEnd = onEraseSessionEnd,
         onStateChanged = onStateChanged
     )
     private val viewportHandler = ViewportGestureHandler(
@@ -111,6 +122,7 @@ internal class CanvasGestureHandler(
     val previewImageId: Long? get() = imageHandler.previewImageId
     val previewImageBounds: WorldBounds? get() = imageHandler.previewImageBounds
     val eraserScreenPos: Offset? get() = stylusManager.eraserScreenPos
+    val eraserScreenRadius: Float get() = eraserScreenRadiusPx(activeBrush().baseSize)
 
     val lassoWorldPath: Path get() = interactionState.lassoWorldPath
 
@@ -122,8 +134,7 @@ internal class CanvasGestureHandler(
     }
 
     suspend fun AwaitPointerEventScope.detectCanvasGestures(pathCache: StrokeGeometryCache) {
-        // Приоритеты заданы порядком проверок: драг выделения → картинки → лассо → ластик/рисование.
-        // Перестановка ломает взаимодействие: лассо перехватит драг выделения, а обработчик картинок — тап по фото.
+        // Приоритеты: crop → драг выделения → картинки → лассо → ластик/рисование.
         while (true) {
             val firstDown = awaitFirstDown(requireUnconsumed = false)
             val isStylusOrEraser = firstDown.type == PointerType.Stylus || firstDown.type == PointerType.Eraser
@@ -135,33 +146,53 @@ internal class CanvasGestureHandler(
 
             val imageHit = imageHandler.evaluateHit(firstDown.position, worldDownX, worldDownY, vp)
 
-            // requireUnconsumed = false выше: down мог быть уже съеден interop-фильтром стилуса,
-            // но рисование всё равно должно начаться. Тач без права рисования уходит в пан/зум, down не consume'им.
-            if (!isStylusOrEraser && !isSingleFingerAllowed && !imageHit.allowsTouchInteraction) {
-                with(viewportHandler) { handleViewportPanZoom() }
-                continue
-            }
-
-            val pointerId = firstDown.id
-            val initialEvent = currentEvent
-            firstDown.consume()
-
             // Ластик включается тремя путями: тип пера, зажатая кнопка стилуса или вторичная кнопка.
             // Вторичная кнопка не считается ластиком, если зажата кнопка лассо.
             val isForcedEraser = firstDown.type == PointerType.Eraser ||
                     stylusManager.isHardwareEraserHeld ||
-                    (initialEvent.buttons.isSecondaryPressed && !stylusManager.isHardwareLassoHeld)
+                    (currentEvent.buttons.isSecondaryPressed && !stylusManager.isHardwareLassoHeld)
 
             val isLassoMode = !isForcedEraser &&
                     (activeTool() == CanvasTool.LASSO || stylusManager.isHardwareLassoHeld)
 
-            // 1. Приоритет: Перетаскивание выделения лассо
+            // 0. Приоритет: модальный crop-режим — реагирует только на углы области обрезки.
+            val activeCropImageId = cropImageId()
+            if (cropMode() && activeCropImageId != null) {
+                val cropImg = images().firstOrNull { it.id == activeCropImageId }
+                val cropCorner = cropImg?.let {
+                    imageHandler.detectCropCorner(firstDown.position, it, vp, cropInnerRect())
+                }
+                firstDown.consume()
+                if (cropImg != null && cropCorner != null) {
+                    with(imageHandler) {
+                        handleImageCrop(firstDown.id, cropImg, cropCorner, cropInnerRect(), onCropRectChanged)
+                    }
+                } else {
+                    consumeUntilAllUp()
+                }
+                continue
+            }
+
+            // 1. Приоритет: Перетаскивание выделения лассо (пальцем или пером).
             val bounds = selectionBounds()
             val isDraggingSelection = !isForcedEraser &&
                     bounds != null &&
                     selectedStrokeIds().isNotEmpty() &&
                     worldDownX in bounds.minX..bounds.maxX &&
                     worldDownY in bounds.minY..bounds.maxY
+
+            // Палец без права рисования уходит в pan/zoom ТОЛЬКО если он не в режиме лассо
+            // и не тянет выделение и не трогает картинку. В режиме лассо палец рисует лассо,
+            // поэтому pan для него не срабатывает (иначе лассо пальцем было бы недоступно).
+            val isFingerPan = !isStylusOrEraser && !isSingleFingerAllowed &&
+                    !isLassoMode && !isDraggingSelection && !imageHit.allowsTouchInteraction
+            if (isFingerPan) {
+                with(viewportHandler) { handleViewportPanZoom() }
+                continue
+            }
+
+            val pointerId = firstDown.id
+            firstDown.consume()
 
             if (isDraggingSelection) {
                 with(selectionHandler) {

@@ -29,7 +29,6 @@ import org.robolectric.annotation.Config
  *   - non-highlighter: alpha = brush.opacity (без клампа)
  *   - color сохраняет brush.colorArgb
  *   - targetPath.reset() — старый мусор не остаётся
- *   - FOUNTAIN: path непуст, variableSegments пуст, strokeWidth = 0
  */
 
 @RunWith(RobolectricTestRunner::class)
@@ -111,32 +110,6 @@ class BuildGeometryTest {
         assertTrue("BALLPOINT strokeWidth должен быть > 0", cached.strokeWidth > 0f)
     }
 
-    @Test
-    fun `twoPoints marker buildsPath`() {
-        val brush = BrushFixtures.brush(BrushType.MARKER, baseSize = 10f)
-        val stroke = StrokeRealFixtures.created(1, 10.0 to 10.0, 90.0 to 90.0, brush = brush)
-
-        val cached = buildGeometry(stroke, Path())
-
-        assertFalse(cached.path.isEmpty)
-        assertNull(cached.singleDotCenter)
-        assertFalse(cached.isHighlighter)
-    }
-
-
-    @Test
-    fun `twoPoints fountain buildsVariableOutlinePath`() {
-        val brush = BrushFixtures.brush(BrushType.FOUNTAIN, baseSize = 10f)
-        val stroke = StrokeRealFixtures.created(1, 10.0 to 10.0, 90.0 to 90.0, brush = brush)
-
-        val cached = buildGeometry(stroke, Path())
-
-        assertFalse(cached.path.isEmpty)
-        // По текущему коду FOUNTAIN отдаёт variableSegments = emptyList (не quantized)
-        assertTrue(cached.variableSegments.isEmpty())
-        assertEquals("FOUNTAIN: strokeWidth = 0f, рисуется path'ом", 0f, cached.strokeWidth, EPS)
-    }
-
     // ---------- highlighter: bounds ----------
 
     @Test
@@ -167,7 +140,7 @@ class BuildGeometryTest {
 
     @Test
     fun `nonHighlighter boundsEqualStrokeBounds`() {
-        for (type in listOf(BrushType.BALLPOINT, BrushType.MARKER, BrushType.FOUNTAIN)) {
+        for (type in listOf(BrushType.BALLPOINT)) {
             val brush = BrushFixtures.brush(type, baseSize = 10f)
             val originalBounds = WorldBounds(10.0, 20.0, 110.0, 120.0)
             val stroke = StrokeRealFixtures.withExplicitBounds(

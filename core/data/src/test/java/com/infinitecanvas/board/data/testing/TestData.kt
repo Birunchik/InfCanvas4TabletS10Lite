@@ -3,6 +3,7 @@ package com.infinitecanvas.board.data.testing
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
@@ -28,13 +29,15 @@ fun testImage(
     fileName: String = "img.webp",
     bounds: WorldBounds = WorldBounds(0.0, 0.0, 100.0, 100.0),
     zIndex: Int = 0,
-    isPinned: Boolean = false
+    isPinned: Boolean = false,
+    cropRect: CropRect = CropRect.FULL
 ): BoardImage = BoardImage(
     id = id,
     fileName = fileName,
     bounds = bounds,
     zIndex = zIndex,
-    isPinned = isPinned
+    isPinned = isPinned,
+    cropRect = cropRect
 )
 
 fun testViewport(

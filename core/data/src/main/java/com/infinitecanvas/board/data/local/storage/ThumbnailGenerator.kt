@@ -259,7 +259,7 @@ class ThumbnailGenerator(
         if (points.size == 1) {
             val p = points[0]
             fillPaint.color = colorWithAlpha
-            val r = max(brush.calculateWidth(p.pressure, 0f) * 0.5f, minVisibleWidth * 0.5f)
+            val r = max(brush.calculateWidth(p.pressure) * 0.5f, minVisibleWidth * 0.5f)
             canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, fillPaint)
             return
         }
@@ -268,9 +268,26 @@ class ThumbnailGenerator(
         buildVariableWidthOutline(points, brush, minVisibleWidth, path)
         fillPaint.color = colorWithAlpha
         canvas.drawPath(path, fillPaint)
+
+        // Круглые торцы: у залитого контура торец плоский, а на холсте ручка
+        // рисуется с Round cap. Два круга радиусом локальной ширины повторяют торец.
+        val first = points.first()
+        val last = points.last()
+        canvas.drawCircle(
+            first.x.toFloat(),
+            first.y.toFloat(),
+            max(brush.calculateWidth(first.pressure), minVisibleWidth) * 0.5f,
+            fillPaint
+        )
+        canvas.drawCircle(
+            last.x.toFloat(),
+            last.y.toFloat(),
+            max(brush.calculateWidth(last.pressure), minVisibleWidth) * 0.5f,
+            fillPaint
+        )
     }
 
-    // Сглаживание pressure/speed — низкочастотный фильтр: без него ширина дёргается
+    // Сглаживание pressure — низкочастотный фильтр: без него ширина дёргается
     // от сэмпла к сэмплу. Контур строится обходом точек слева и справа с общей нормалью.
     private fun buildVariableWidthOutline(
         points: List<StrokePoint>,
@@ -279,32 +296,17 @@ class ThumbnailGenerator(
         outPath: Path
     ) {
         val n = points.size
-        val halfWidths = FloatArray(n)
+        val fullWidths = FloatArray(n)
         var smoothedPressure = points[0].pressure.coerceIn(0.05f, 1f)
-        var smoothedSpeed = 0f
 
         for (i in 0 until n) {
-            val curr = points[i]
-            val rawPressure = curr.pressure.coerceIn(0.05f, 1f)
+            val rawPressure = points[i].pressure.coerceIn(0.05f, 1f)
             smoothedPressure = if (i == 0) {
                 rawPressure
             } else {
                 smoothedPressure * 0.68f + rawPressure * 0.32f
             }
-
-            if (brush.type == BrushType.FOUNTAIN && i > 0) {
-                val prev = points[i - 1]
-                val dist = hypot((curr.x - prev.x).toFloat(), (curr.y - prev.y).toFloat())
-                val dt = (curr.timestampMs - prev.timestampMs).coerceAtLeast(1L)
-                val instSpeed = if (curr.timestampMs > 0L && prev.timestampMs > 0L) {
-                    dist / dt.toFloat()
-                } else {
-                    dist / 8f
-                }
-                smoothedSpeed = smoothedSpeed * 0.7f + instSpeed * 0.3f
-            }
-
-            halfWidths[i] = max(brush.calculateWidth(smoothedPressure, smoothedSpeed), minWidth) * 0.5f
+            fullWidths[i] = max(brush.calculateWidth(smoothedPressure), minWidth)
         }
 
         for (i in 0 until n) {
@@ -323,7 +325,7 @@ class ThumbnailGenerator(
                 dy = 0f
             }
 
-            val hw = halfWidths[i]
+            val hw = fullWidths[i] * 0.5f
             val lx = curr.x.toFloat() - dy * hw
             val ly = curr.y.toFloat() + dx * hw
             if (i == 0) outPath.moveTo(lx, ly) else outPath.lineTo(lx, ly)
@@ -345,7 +347,7 @@ class ThumbnailGenerator(
                 dy = 0f
             }
 
-            val hw = halfWidths[i]
+            val hw = fullWidths[i] * 0.5f
             val rx = curr.x.toFloat() + dy * hw
             val ry = curr.y.toFloat() - dx * hw
             outPath.lineTo(rx, ry)

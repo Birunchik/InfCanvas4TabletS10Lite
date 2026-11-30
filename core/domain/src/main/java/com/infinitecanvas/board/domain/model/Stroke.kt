@@ -83,8 +83,6 @@ data class Stroke(
             // calculateWidthForBrush их нужно синхронизировать, иначе AABB врёт.
             val visualWidth = when (brush.type) {
                 BrushType.HIGHLIGHTER -> brush.baseSize * 6.0
-                BrushType.FOUNTAIN -> brush.baseSize * 1.6
-                BrushType.MARKER -> brush.baseSize * 1.2
                 BrushType.BALLPOINT -> brush.baseSize * 1.05
             }
             val padding = (visualWidth * 0.65).coerceAtLeast(4.0)

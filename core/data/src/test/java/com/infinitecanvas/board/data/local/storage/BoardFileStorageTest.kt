@@ -3,6 +3,8 @@ package com.infinitecanvas.board.data.local.storage
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.infinitecanvas.board.domain.model.BoardSettings
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.data.testing.testImage
 import com.infinitecanvas.board.data.testing.testStroke
 import com.infinitecanvas.board.data.testing.testViewport
@@ -39,11 +41,21 @@ class BoardFileStorageTest {
         )
         val images = listOf(
             testImage(id = 100L, fileName = "a.webp"),
-            testImage(id = 101L, fileName = "b.webp", isPinned = true, zIndex = 3)
+            testImage(
+                id = 101L,
+                fileName = "b.webp",
+                isPinned = true,
+                zIndex = 3,
+                cropRect = CropRect(0.1f, 0.2f, 0.9f, 0.8f)
+            )
         )
         val viewport = testViewport(offsetX = 12.5, offsetY = -3.5, scale = 1.75)
+        val settings = BoardSettings(
+            palette = listOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
+            brushSize = 16f
+        )
 
-        storage.writeBoardPayload(boardId, strokes, images, viewport)
+        storage.writeBoardPayload(boardId, strokes, images, viewport, settings)
         val payload = storage.readBoardPayload(boardId)
 
         assertThat(payload.viewport).isEqualTo(viewport)
@@ -54,13 +66,15 @@ class BoardFileStorageTest {
         assertThat(payload.images).hasSize(2)
         assertThat(payload.images[1].isPinned).isTrue()
         assertThat(payload.images[1].zIndex).isEqualTo(3)
+        assertThat(payload.images[1].cropRect).isEqualTo(CropRect(0.1f, 0.2f, 0.9f, 0.8f))
+        assertThat(payload.settings).isEqualTo(settings)
     }
 
     @Test
-    fun `unsupported version returns empty payload`() = runTest {
-        // Поддерживается только текущая раскладка; любой другой номер версии
-        // (в том числе прежняя v4) читается как пустая доска.
-        writeHeader(version = 2)
+    fun `previously written v1 file is now rejected`() = runTest {
+        // Поддерживается только текущая раскладка; v1 (до настроек/cropRect)
+        // читается как пустая доска.
+        writeHeader(version = 1)
         val payload = storage.readBoardPayload(boardId)
 
         assertThat(payload.strokes).isEmpty()
@@ -95,7 +109,7 @@ class BoardFileStorageTest {
         val file = storage.getBoardFile(boardId).apply { parentFile?.mkdirs() }
         DataOutputStream(FileOutputStream(file)).use {
             it.writeInt(0x49434231) // "ICB1"
-            it.writeInt(1)
+            it.writeInt(2)
             it.writeDouble(1.0)
             it.writeDouble(2.0)
             // scale: double — обрывается здесь
@@ -111,7 +125,7 @@ class BoardFileStorageTest {
         val file = storage.getBoardFile(boardId).apply { parentFile?.mkdirs() }
         DataOutputStream(FileOutputStream(file)).use {
             it.writeInt(0x49434231)
-            it.writeInt(1)
+            it.writeInt(2)
             it.writeDouble(0.0); it.writeDouble(0.0); it.writeDouble(1.0)
             it.writeInt(Int.MAX_VALUE) // мусор
             // тело штрихов отсутствует — после coerce должен упереться в EOF, не в OOM

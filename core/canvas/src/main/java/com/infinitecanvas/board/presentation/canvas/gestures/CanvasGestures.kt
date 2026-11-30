@@ -66,19 +66,27 @@ private fun shouldAddPoint(
     return hypot(wx - last.x, wy - last.y) >= minDist
 }
 
-// Радиус ластика 18 px задан в экранных px и делится на scale: в world он растёт
+// Радиус ластика теперь зависит от размера кисти (6.1): база 4px → 18px на экране,
+// что сохраняет прежний дефолтный размер ластика, а больший размер кисти даёт больший ластик.
+internal fun eraserScreenRadiusPx(brushBaseSize: Float): Float =
+    (brushBaseSize * ERASER_RADIUS_PER_BRUSH_PX).coerceAtLeast(4f)
+
+internal const val ERASER_RADIUS_PER_BRUSH_PX = 4.5f
+
+// Радиус ластика задан в экранных px и делится на scale: в world он растёт
 // при отдалении, поэтому на экране ластик ощущается одинаково.
 internal fun eraseAtScreenPosition(
     screenPos: Offset,
     viewport: ViewportState,
     quadtree: Quadtree,
+    eraserScreenRadius: Float,
     candidatesBuffer: MutableList<Stroke>,
     hitIdsBuffer: MutableSet<Long>,
     onErase: (Set<Long>) -> Unit
 ) {
     val worldX = viewport.screenToWorldX(screenPos.x)
     val worldY = viewport.screenToWorldY(screenPos.y)
-    val worldEraserRadius = 18.0 / viewport.scale.coerceAtLeast(0.15)
+    val worldEraserRadius = eraserScreenRadius.toDouble() / viewport.scale.coerceAtLeast(0.15)
     val hitIds = quadtree.findHitStrokeIds(
         worldX = worldX,
         worldY = worldY,
@@ -89,6 +97,16 @@ internal fun eraseAtScreenPosition(
     if (hitIds.isNotEmpty()) {
         onErase(hitIds)
     }
+}
+
+// Съедает события жеста до момента, пока не будут подняты все пальцы. Нужно модальным
+// режимам (например, crop), которые намеренно игнорируют жест: иначе «лишний» up
+// уйдёт соседним обработчикам или оставит указатель висеть.
+internal suspend fun AwaitPointerEventScope.consumeUntilAllUp() {
+    do {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
 }
 
 // Выходим, как только появился стилус: пан начался пальцем, но перо должно рисовать,

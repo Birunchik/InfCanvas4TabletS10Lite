@@ -3,15 +3,12 @@ package com.infinitecanvas.board.presentation.canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.model.calculateWidth
 import com.infinitecanvas.board.presentation.canvas.renderer.applyChiselForwardTransform
-import kotlin.math.max
-import kotlin.math.sqrt
 
 // Путь не создаём внутри: активный штрих переиспользует renderState.activePath,
 // поэтому функция обязана начинать с reset и целиком перезаписывать targetPath.
@@ -31,7 +28,7 @@ internal fun buildGeometry(
     }
     val strokeColor = baseColor.copy(alpha = effectiveAlpha)
 
-    val effectiveWidth = brush.calculateWidth(pressure = 0.5f, speedPxPerMs = 0f)
+    val effectiveWidth = brush.calculateWidth(pressure = 0.5f)
     // Bounds highlighters расширяем на 0.85 ширины: chisel-трансформ растягивает путь по Y,
     // и по исходным bounds отсечение обрезало бы концы штриха.
     val effectiveBounds = if (isHighlighter) {
@@ -70,7 +67,7 @@ internal fun buildGeometry(
             color = strokeColor,
             isHighlighter = false,
             singleDotCenter = Offset(p.x.toFloat(), p.y.toFloat()),
-            singleDotRadius = brush.calculateWidth(p.pressure, speedPxPerMs = 0f) * 0.5f,
+            singleDotRadius = brush.calculateWidth(p.pressure) * 0.5f,
             brushType = brush.type
         )
     }
@@ -97,33 +94,19 @@ internal fun buildGeometry(
                 )
             }
 
-            BrushType.BALLPOINT, BrushType.MARKER -> {
+            BrushType.BALLPOINT -> {
                 buildSmoothQuadraticPathFromArrays(sx, sy, n, targetPath)
                 var pressureSum = 0f
                 for (i in 0 until n) {
                     pressureSum += rawPoints[i].pressure
                 }
-                val width = brush.calculateWidth(pressureSum / n, 0f)
+                val width = brush.calculateWidth(pressureSum / n)
                 CachedStrokeGeometry(
                     bounds = effectiveBounds,
                     path = targetPath,
                     color = strokeColor,
                     isHighlighter = false,
                     strokeWidth = width,
-                    brushType = brush.type
-                )
-            }
-            BrushType.FOUNTAIN -> {
-                val widths = computeSmoothedWidthsInScratch(rawPoints, sx, sy, n, brush, scratch)
-                buildVariableWidthOutlinePath(rawPoints, widths, targetPath)
-
-                CachedStrokeGeometry(
-                    bounds = effectiveBounds,
-                    path = targetPath,
-                    color = strokeColor,
-                    isHighlighter = false,
-                    strokeWidth = 0f,
-                    variableSegments = emptyList(), // Отключаем кусочки
                     brushType = brush.type
                 )
             }
@@ -180,140 +163,3 @@ private fun buildSmoothQuadraticPathFromArrays(
         outPath.lineTo(xs[i], ys[i])
     }
 }
-// Скорость берём по скользящему окну ~45 мс, а не по последнему сегменту:
-// timestamp'ы дрожат, и мгновенная скорость давала бы рваную ширину.
-// Два прохода (вперёд/назад) с лимитом шага на пиксель убирают асимметрию на быстрых росчерках.
-private fun computeSmoothedWidthsInScratch(
-    rawPoints: List<StrokePoint>,
-    xs: FloatArray,
-    ys: FloatArray,
-    n: Int,
-    brush: Brush,
-    scratch: GeometryScratchBuffers
-): FloatArray {
-    val rawWidths = scratch.rawWidths
-    val cumDist = scratch.cumulativeDist
-    cumDist[0] = 0f
-
-    var smoothedPressure = rawPoints[0].pressure.coerceIn(0.05f, 1f)
-    var smoothedSpeed = 0f
-    var windowStartIdx = 0
-    var windowDist = 0f
-
-    for (i in 0 until n) {
-        val currPt = rawPoints[i]
-        val rawPressure = currPt.pressure.coerceIn(0.05f, 1f)
-        smoothedPressure = if (i == 0) {
-            rawPressure
-        } else {
-            smoothedPressure * 0.72f + rawPressure * 0.28f
-        }
-
-        if (i > 0) {
-            val segDist = hypotFast(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
-            cumDist[i] = cumDist[i - 1] + segDist
-            windowDist += segDist
-
-            val currTs = currPt.timestampMs
-            val startTs = rawPoints[windowStartIdx].timestampMs
-            if (currTs > 0L && startTs > 0L) {
-                while (windowStartIdx < i - 1 &&
-                    (currTs - rawPoints[windowStartIdx].timestampMs) > 45L
-                ) {
-                    val d = hypotFast(
-                        xs[windowStartIdx + 1] - xs[windowStartIdx],
-                        ys[windowStartIdx + 1] - ys[windowStartIdx]
-                    )
-                    windowDist = max(0f, windowDist - d)
-                    windowStartIdx++
-                }
-                val windowDt = (currTs - rawPoints[windowStartIdx].timestampMs).coerceAtLeast(16L)
-                val windowSpeed = windowDist / windowDt.toFloat()
-                smoothedSpeed = smoothedSpeed * 0.80f + windowSpeed * 0.20f
-            } else {
-                val fallbackSpeed = segDist / 8f
-                smoothedSpeed = smoothedSpeed * 0.80f + fallbackSpeed * 0.20f
-            }
-        }
-
-        rawWidths[i] = brush.calculateWidth(smoothedPressure, smoothedSpeed)
-    }
-
-    if (n < 3) return rawWidths
-
-    val forward = scratch.forwardWidths
-    forward[0] = rawWidths[0]
-    for (i in 1 until n) {
-        val dist = (cumDist[i] - cumDist[i - 1]).coerceAtLeast(0.5f)
-        val maxStep = dist * 0.42f
-        val target = forward[i - 1] * 0.70f + rawWidths[i] * 0.30f
-        forward[i] = target.coerceIn(forward[i - 1] - maxStep, forward[i - 1] + maxStep)
-    }
-
-    val backward = scratch.backwardWidths
-    backward[n - 1] = forward[n - 1]
-    for (i in n - 2 downTo 0) {
-        val dist = (cumDist[i + 1] - cumDist[i]).coerceAtLeast(0.5f)
-        val maxStep = dist * 0.42f
-        val target = backward[i + 1] * 0.65f + forward[i] * 0.35f
-        backward[i] = target.coerceIn(backward[i + 1] - maxStep, backward[i + 1] + maxStep)
-    }
-
-    return backward
-}
-
-// Нормаль считаем по (next - prev), а не по одному сегменту: иначе на изломах
-// outline самопересекается и даёт «шипы». Здесь же аллокации на каждый вызов —
-// поэтому FOUNTAIN дорог и не должен пересобираться каждый кадр.
-private fun buildVariableWidthOutlinePath(
-    points: List<StrokePoint>,
-    widths: FloatArray,
-    outPath: Path
-) {
-    val n = points.size
-    if (n < 2) return
-
-    val halfWidths = FloatArray(n) { widths[it] * 0.5f }
-    val leftX = FloatArray(n)
-    val leftY = FloatArray(n)
-    val rightX = FloatArray(n)
-    val rightY = FloatArray(n)
-
-    // Вычисляем векторы нормалей и смещаем точки
-    for (i in 0 until n) {
-        val curr = points[i]
-        val prev = if (i > 0) points[i - 1] else curr
-        val next = if (i < n - 1) points[i + 1] else curr
-
-        var dx = (next.x - prev.x).toFloat()
-        var dy = (next.y - prev.y).toFloat()
-        val len = sqrt(dx * dx + dy * dy)
-        if (len > 1e-4f) { dx /= len; dy /= len } else { dx = 1f; dy = 0f }
-
-        val hw = halfWidths[i]
-        leftX[i] = curr.x.toFloat() - dy * hw
-        leftY[i] = curr.y.toFloat() + dx * hw
-        rightX[i] = curr.x.toFloat() + dy * hw
-        rightY[i] = curr.y.toFloat() - dx * hw
-    }
-
-    // Левая сторона (плавные кривые)
-    outPath.moveTo(leftX[0], leftY[0])
-    for (i in 1 until n) {
-        val midX = (leftX[i - 1] + leftX[i]) * 0.5f
-        val midY = (leftY[i - 1] + leftY[i]) * 0.5f
-        outPath.quadraticTo(leftX[i - 1], leftY[i - 1], midX, midY)
-    }
-    outPath.lineTo(leftX[n - 1], leftY[n - 1])
-
-    // Правая сторона (в обратном порядке, плавные кривые)
-    outPath.lineTo(rightX[n - 1], rightY[n - 1])
-    for (i in n - 1 downTo 1) {
-        val midX = (rightX[i] + rightX[i - 1]) * 0.5f
-        val midY = (rightY[i] + rightY[i - 1]) * 0.5f
-        outPath.quadraticTo(rightX[i], rightY[i], midX, midY)
-    }
-    outPath.lineTo(rightX[0], rightY[0])
-    outPath.close()
-}
-private fun hypotFast(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)

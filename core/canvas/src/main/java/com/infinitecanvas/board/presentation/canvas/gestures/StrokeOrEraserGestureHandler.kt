@@ -36,6 +36,8 @@ internal class StrokeOrEraserGestureHandler(
     private val onEraseStrokes: (Set<Long>) -> Unit,
     private val onImageSelected: (Long?) -> Unit,
     private val onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit,
+    private val onEraseSessionBegin: () -> Unit,
+    private val onEraseSessionEnd: () -> Unit,
     private val onStateChanged: () -> Unit
 ) {
     val activePoints = interactionState.activePoints
@@ -52,11 +54,13 @@ internal class StrokeOrEraserGestureHandler(
         var isErasingNow = isStylusOrEraser && (isForcedEraser || activeTool() == CanvasTool.ERASER)
 
         if (isErasingNow) {
+            onEraseSessionBegin()
             stylusManager.updateEraserPos(firstDown.position)
             eraseAtScreenPosition(
                 screenPos = firstDown.position,
                 viewport = viewportState(),
                 quadtree = quadtree(),
+                eraserScreenRadius = eraserScreenRadiusPx(activeBrush().baseSize),
                 candidatesBuffer = renderState.eraserCandidatesBuffer,
                 hitIdsBuffer = renderState.eraserHitIdsBuffer,
                 onErase = onEraseStrokes
@@ -104,6 +108,9 @@ internal class StrokeOrEraserGestureHandler(
                     pathCache.getOrBuild(committed)
                     onStrokeCommitted(committed)
                 }
+                if (isErasingNow) {
+                    onEraseSessionEnd()
+                }
                 activePoints.clear()
                 stylusManager.clearEraserPos()
                 onStateChanged()
@@ -134,7 +141,9 @@ internal class StrokeOrEraserGestureHandler(
                         }
                         activePoints.clear()
                         isErasingNow = true
+                        onEraseSessionBegin()
                     } else if (!shouldEraseOnThisEvent && isErasingNow) {
+                        onEraseSessionEnd()
                         stylusManager.clearEraserPos()
                         activePoints.clear()
                         isErasingNow = false
@@ -146,6 +155,7 @@ internal class StrokeOrEraserGestureHandler(
                             screenPos = change.position,
                             viewport = viewportState(),
                             quadtree = quadtree(),
+                            eraserScreenRadius = eraserScreenRadiusPx(activeBrush().baseSize),
                             candidatesBuffer = renderState.eraserCandidatesBuffer,
                             hitIdsBuffer = renderState.eraserHitIdsBuffer,
                             onErase = onEraseStrokes

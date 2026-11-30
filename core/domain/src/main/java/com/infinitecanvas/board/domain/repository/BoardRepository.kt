@@ -2,6 +2,7 @@ package com.infinitecanvas.board.domain.repository
 
 import com.infinitecanvas.board.domain.model.BoardDocument
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.BoardSettings
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.domain.model.Stroke
@@ -35,7 +36,8 @@ interface BoardRepository {
         strokes: List<Stroke>,
         images: List<BoardImage>,
         viewport: ViewportState,
-        thumbnailPath: String? = null
+        thumbnailPath: String? = null,
+        settings: BoardSettings = BoardSettings()
     )
     suspend fun renameBoard(boardId: Long, newTitle: String)
     suspend fun moveBoardToFolder(boardId: Long, targetFolderId: Long?)

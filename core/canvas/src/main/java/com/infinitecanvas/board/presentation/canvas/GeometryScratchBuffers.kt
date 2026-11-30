@@ -12,11 +12,6 @@ internal class GeometryScratchBuffers {
     var xs2 = FloatArray(256)
     var ys2 = FloatArray(256)
 
-    var rawWidths = FloatArray(256)
-    var cumulativeDist = FloatArray(256)
-    var forwardWidths = FloatArray(256)
-    var backwardWidths = FloatArray(256)
-
     fun ensureCapacity(required: Int) {
         // Растим все массивы вместе: они индексируются одним i, и разная длина дала бы выход за границу.
         if (xs1.size < required) {
@@ -25,10 +20,6 @@ internal class GeometryScratchBuffers {
             ys1 = FloatArray(newCap)
             xs2 = FloatArray(newCap)
             ys2 = FloatArray(newCap)
-            rawWidths = FloatArray(newCap)
-            cumulativeDist = FloatArray(newCap)
-            forwardWidths = FloatArray(newCap)
-            backwardWidths = FloatArray(newCap)
         }
     }
 
@@ -39,10 +30,6 @@ internal class GeometryScratchBuffers {
             ys1 = FloatArray(256)
             xs2 = FloatArray(256)
             ys2 = FloatArray(256)
-            rawWidths = FloatArray(256)
-            cumulativeDist = FloatArray(256)
-            forwardWidths = FloatArray(256)
-            backwardWidths = FloatArray(256)
         }
     }
 }

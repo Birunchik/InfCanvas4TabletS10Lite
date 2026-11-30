@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.board.viewControllers
 
+import com.infinitecanvas.board.domain.model.BoardSettings
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CanvasTool
@@ -12,7 +13,8 @@ import kotlin.math.round
 // onClearSelectionRequested при смене инструмента обязателен: иначе выделение
 // осталось бы активным и перехватывало бы жесты у лассо/ластика.
 internal class BoardToolController(
-    private val onClearSelectionRequested: () -> Unit
+    private val onClearSelectionRequested: () -> Unit,
+    private val onSettingsChanged: () -> Unit
 ) {
     private val _activeTool = MutableStateFlow(CanvasTool.BRUSH)
     val activeTool: StateFlow<CanvasTool> = _activeTool.asStateFlow()
@@ -20,34 +22,27 @@ internal class BoardToolController(
     private val _activeBrush = MutableStateFlow(
         Brush(
             type = BrushType.BALLPOINT,
-            colorArgb = 0xFF1A1C1E.toInt(),
-            baseSize = 4f,
+            colorArgb = BoardSettings.DEFAULT_PALETTE[0],
+            baseSize = BoardSettings.DEFAULT_BRUSH_SIZE,
             opacity = 1f
         )
     )
     val activeBrush: StateFlow<Brush> = _activeBrush.asStateFlow()
 
-    private val _presetColors = MutableStateFlow(
-        listOf(
-            0xFF1A1C1E.toInt(),
-            0xFFD93025.toInt(),
-            0xFF1A73E8.toInt(),
-            0xFF1E8E3E.toInt()
-        )
-    )
+    private val _presetColors = MutableStateFlow(BoardSettings.DEFAULT_PALETTE.toList())
     val presetColors: StateFlow<List<Int>> = _presetColors.asStateFlow()
 
     private val _selectedPresetIndex = MutableStateFlow<Int?>(0)
     val selectedPresetIndex: StateFlow<Int?> = _selectedPresetIndex.asStateFlow()
 
-    // opacity задаётся типом кисти (highlighter 0.4, pencil 0.9) — это единственное
+    // opacity задаётся типом кисти (highlighter 0.4) — это единственное
     // место, где она меняется, не дублировать в UI.
     fun selectBrushType(type: BrushType) {
         _activeTool.value = CanvasTool.BRUSH
         _activeBrush.update { current ->
             val targetOpacity = when (type) {
                 BrushType.HIGHLIGHTER -> 0.4f
-                else -> 1.0f
+                BrushType.BALLPOINT -> 1.0f
             }
             current.copy(
                 type = type,
@@ -75,6 +70,20 @@ internal class BoardToolController(
         _selectedPresetIndex.value = index
     }
 
+    // Загружает настройки доски: палитру и размер кисти. Выделенный пресет сбрасывается
+    // на базовый (0) — id/индексы из прежней доски невалидны.
+    fun setInitialSettings(settings: BoardSettings) {
+        _presetColors.value = settings.palette.ifEmpty { BoardSettings.DEFAULT_PALETTE }.toList()
+        _activeBrush.update { it.copy(baseSize = settings.brushSize) }
+        _selectedPresetIndex.value = if (_presetColors.value.isNotEmpty()) 0 else null
+    }
+
+    /** Текущие настройки для сохранения вместе с доской. */
+    fun currentSettings(): BoardSettings = BoardSettings(
+        palette = _presetColors.value.toList(),
+        brushSize = _activeBrush.value.baseSize
+    )
+
     // Меняем и пресет, и активную кисть: в режиме редактирования пресета ожидается,
     // что текущий цвет сразу станет новым.
     fun updatePresetColorAt(index: Int, newColorArgb: Int) {
@@ -86,29 +95,27 @@ internal class BoardToolController(
             }
         }
         _activeBrush.update { it.copy(colorArgb = newColorArgb) }
+        onSettingsChanged()
     }
 
-    // Лимит 4 цвета: при переполнении вытесняется второй (индекс 1), а не первый,
-    // чтобы базовый цвет оставался в палитре всегда.
+    // До 10 цветов (5.1). Базовый цвет (индекс 0) не вытесняется — он закреплён и
+    // всегда остаётся в палитре; при переполнении вытесняется самый старый из
+    // пользовательских (индекс 1).
     fun pinCurrentColor(colorArgb: Int) {
         _presetColors.update { current ->
-            if (current.contains(colorArgb)) {
-                current
-            } else if (current.size < 4) {
-                current + colorArgb
-            } else {
-                listOf(current[0], current[2], current[3], colorArgb)
+            when {
+                current.contains(colorArgb) -> current
+                current.size < MAX_PRESET_COLORS -> current + colorArgb
+                else -> listOf(current[0]) + current.drop(2) + colorArgb
             }
         }
-        // Индекс ищем после вытеснения: старый selectedPresetIndex мог сместиться,
-        // а indexOf вернёт -1, если цвета почему-то нет.
         val newList = _presetColors.value
         _selectedPresetIndex.value = newList.indexOf(colorArgb).takeIf { it >= 0 }
         _activeBrush.update { it.copy(colorArgb = colorArgb) }
+        onSettingsChanged()
     }
 
-    // Последний цвет удалять нельзя: палитра без пресетов сломала бы выбор цвета,
-    // а selectedPresetIndex пришлось бы указывать в пустоту.
+    // Последний цвет удалять нельзя: палитра без пресетов сломала бы выбор цвета.
     fun removePresetColor(index: Int) {
         val current = _presetColors.value
         if (current.size <= 1 || index !in current.indices) return
@@ -117,12 +124,20 @@ internal class BoardToolController(
         if (_selectedPresetIndex.value == index) {
             _selectedPresetIndex.value = null
         }
+        onSettingsChanged()
     }
 
     // Слайдер HUD отдаёт непрерывные px, а рендер ждёт согласованный размер:
-    // снап к шагу 2 и кламп 2..24 держат значения целыми.
-    fun setSnappedBrushSize(rawSize: Float, step: Float = 2f) {
-        val snapped = (round(rawSize / step) * step).coerceIn(2f, 24f)
+    // снап к шагу 4 и кламп 4..32 держат значения целыми (6.2).
+    fun setSnappedBrushSize(rawSize: Float, step: Float = 4f) {
+        val snapped = (round(rawSize / step) * step).coerceIn(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE)
         _activeBrush.update { it.copy(baseSize = snapped) }
+        onSettingsChanged()
+    }
+
+    private companion object {
+        const val MAX_PRESET_COLORS = 10
+        const val MIN_BRUSH_SIZE = 4f
+        const val MAX_BRUSH_SIZE = 32f
     }
 }

@@ -1,138 +1,135 @@
-# AGENTS.md — правила для AI-агентов в этом репозитории
+# AGENTS.md — rules for AI agents in this repository
 
-Ты работаешь в Android-проекте **InfCanvas** (бесконечный холст: штрихи, фото, папки/доски).
-Этот файл — краткая память проекта для агентов, которые попали сюда впервые.
+You are working in the Android project **InfCanvas** (infinite canvas: strokes, photos, folders/boards).
+This file is the project's short-term memory for agents who have landed here for the first time.
 
-Все файлы для агентов живут в **`.ai/`**, чтобы не засорять корень:
+All files for agents live in **`.ai/`**, so as not to clutter the root:
 
 ```
 .ai/
-├── AGENTS.md                 ← ты здесь: правила и ловушки
+├── AGENTS.md                 ← you are here: rules and pitfalls
 ├── docs/
-│   ├── PROJECT_MAP.md        модули, слои, граф зависимостей, «куда что класть»
-│   └── TESTING.md            чем и как тестировать
+│   ├── PROJECT_MAP.md        modules, layers, dependency graph, "where to put what"
+│   └── TESTING.md            what to test with and how
 └── skills/
     └── android-module/
-        └── SKILL.md          процедуры: новая кисть / инструмент / объект / формат
+        └── SKILL.md          procedures: new brush / tool / object / format
 ```
 
-**Порядок чтения перед правками:**
+**Reading order before making changes:**
 
-1. `.ai/AGENTS.md` (этот файл) — правила и ловушки.
-2. `.ai/docs/PROJECT_MAP.md` — модули, граф, «куда что класть».
-3. `.ai/docs/TESTING.md` — стек тестов и команды.
-4. Для задач «добавить кисть / инструмент / новый тип объекта / изменить формат» —
+1. `.ai/AGENTS.md` (this file) — rules and pitfalls.
+2. `.ai/docs/PROJECT_MAP.md` — modules, graph, "where to put what".
+3. `.ai/docs/TESTING.md` — test stack and commands.
+4. For tasks like "add a brush / tool / new object type / change the format" —
    `.ai/skills/android-module/SKILL.md`.
 
-> Корневой `AGENTS.md` **намеренно отсутствует** (чтобы не мусорить), поэтому DSH
-> автоматически этот файл не подгружает. Если хочешь, чтобы правила применялись сами —
-> верни в корень либо симлинк `AGENTS.md -> .ai/AGENTS.md`, либо однострочный указатель
-> «читать .ai/AGENTS.md» (решение — за человеком).
+> The root `AGENTS.md` is **intentionally absent** (to avoid clutter), so DSH
+> does not automatically load this file. If you want the rules to apply on their own —
+> put either a symlink `AGENTS.md -> .ai/AGENTS.md` back in the root, or a one-line pointer
+> "read .ai/AGENTS.md" (the decision is up to the human).
 
-## Правила
+## Rules
 
-- **Gradle.** В песочнице `gradlew` падает на локе `~/.gradle/wrapper/dists/...zip.lck`.
-  Для проверок сборки передай изолированные каталоги **внутри workspace**:
+- **Gradle.** In the sandbox `gradlew` fails on the lock `~/.gradle/wrapper/dists/...zip.lck`.
+  For build checks, pass isolated directories **inside the workspace**:
   ```powershell
   $env:GRADLE_USER_HOME = Join-Path (Get-Location) 'build/.gradle-home'
   $env:ANDROID_USER_HOME = Join-Path (Get-Location) 'build/.android-home'
-  # sdk.dir в local.properties хранит Java-эскейпленные двоеточия (\:) — их нужно разэкранировать
+  # sdk.dir in local.properties stores Java-escaped colons (\:) — they need to be unescaped
   $env:ANDROID_SDK_ROOT = (Select-String -Path local.properties -Pattern 'sdk\.dir=(.*)' |
       ForEach-Object { $_.Matches[0].Groups[1].Value }) -replace '\\:', ':'
   ```
-  (первый прогон скачает Gradle заново в `build/.gradle-home` — это долго, а сам
-  android-плагин, Compose и тесты ещё не проверялись в таком режиме: выводы помечай как
-  непроверенные, если прогона не было).
-- **Коммиты — по согласованию.** Сообщения: `type(scope): description` (см. `git log`).
-  Не делай `git commit` и `git push`, пока пользователь не попросил.
-- **Не трогай `docs/.obsidian/`** — это артефакт Obsidian.
-- **Правки production-кода требуют теста в том же модуле.** Где лежат тесты — `.ai/docs/TESTING.md`.
-- **`grep`, а не догадки.** Граф зависимостей проверяй скриптом `scripts/check-module-boundaries.ps1`
-  (и он же гоняется в CI), а не памятью.
-- **Gradle-вывод — через `scripts/gradle-issues.ps1`.** Он печатает только проблемы и сохраняет
-  полный лог в `build/logs/`; код возврата совпадает с Gradle. Сырой вывод `gradlew` читать
-  целиком не нужно — это сотни строк логов и предупреждений JVM.
-- **Локальные скиллы проекта** подключены через `@deepseek-ai/dsh-skill-filesystem`
-  (`.ai/skills`; на другое профильное имя смотрит `customSkillDirs` в
-  `$DSH_HOME/profiles/<profile>/cordis.patch.yml`). Новый скилл — каталог
-  `.ai/skills/<name>/SKILL.md` с frontmatter `name` + `description`.
-- **Не переименовывай пакеты** без причины: пакеты намеренно сохранены при переносе
-  файлов между модулями — так history и импорты не ломаются.
+  (the first run will re-download Gradle into `build/.gradle-home` — this is slow, and the
+  android plugin, Compose and tests have not yet been verified in this mode: mark conclusions as
+  unverified if no run was performed).
+- **Commits — only by agreement.** Messages: `type(scope): description` (see `git log`).
+  Do not run `git commit` or `git push` until the user asks.
+- **Don't touch `docs/.obsidian/`** — it's an Obsidian artifact.
+- **Changes to production code require a test in the same module.** Where the tests live — `.ai/docs/TESTING.md`.
+- **`grep`, not guesses.** Check the dependency graph with the `scripts/check-module-boundaries.ps1` script
+  (it also runs in CI), not from memory.
+- **Gradle output — via `scripts/gradle-issues.ps1`.** It prints only problems and saves
+  the full log in `build/logs/`; the return code matches Gradle's. You don't need to read the raw
+  `gradlew` output in full — it's hundreds of lines of logs and JVM warnings.
+- **Project-local skills** are wired in via `@deepseek-ai/dsh-skill-filesystem`
+  (`.ai/skills`; `customSkillDirs` in
+  `$DSH_HOME/profiles/<profile>/cordis.patch.yml` points to another profile name). A new skill is a directory
+  `.ai/skills/<name>/SKILL.md` with frontmatter `name` + `description`.
+- **Don't rename packages** without reason: packages are deliberately preserved when files are moved
+  between modules — that way history and imports don't break.
 
-## Жёсткие инварианты (нарушение = баг)
+## Hard invariants (violation = bug)
 
-1. `core:domain` не зависит от Android UI/фреймворков кроме `Uri`/`File` в портах.
-   Нельзя: Compose, Room, `presentation`, `data`, `feature`.
-2. `core:data` не импортирует `presentation`/`feature`/`core:canvas`;
-   `core:canvas` не импортирует `core:data`/экраны/фичи; `feature:*` не импортируют
-   `core:data` и друг друга. Единственное место, где создаются реализации, — `:app`
-   (`AppContainer`). Граф проверяется `scripts/check-module-boundaries.ps1`.
-3. **Формат файла доски** (`core/data/.../BoardFileStorage.kt`). Сейчас
-   `FORMAT_VERSION = 1`, и **обратная совместимость удалена** (см. KDoc файла): чтение
-   старых версий больше не поддерживается. Поэтому:
-   - любое изменение раскладки/порядка полей **или `BrushType`** (он пишется как `ordinal`)
-     требует либо `FORMAT_VERSION++` + фикстур старых версий в `BoardFileStorageTest`,
-     либо сознательного решения о сбросе совместимости (тогда это упоминается в PR и
-     в KDoc файла);
-   - порядок полей: `magic, version, viewport, strokes, images`; внутри штриха
-     `id, brush.ordinal, color, baseSize, opacity, bounds, points`;
-   - **Не добавляй тип в середину `BrushType`** — он станет другим `ordinal`'ом в уже
-     сохранённых файлах.
-4. Пакеты `com.infinitecanvas.board.*` — публичный контракт между модулями. **Namespace
-   модуля уникален** (совпадает с его `R`-классом): импортировать чужой `R` нельзя
-   (кроме `com.infinitecanvas.designsystem.R`). В `core:data` деталь реализации —
-   `BoardDao`, `AppDatabase`, `BoardRepositoryImpl` (все `internal`); наружу отдаётся
-   доменный `BoardRepository` через `createBoardRepository(...)`, его и вызывает
-   `AppContainer`. `ImageAssetStorage`, `BoardFileStorage`, `ThumbnailGenerator`
-   остаются публичными — их видит только `AppContainer`.
-5. Публичный API `:core:canvas` — только `InfiniteCanvasView`, `BoardImageCache`,
-   `ImageDecoder`, `computeSelectionWorldBounds`; остальное `internal`. Входы фич —
-   `HomeRoute`/`BoardRoute`; ViewModel/контроллеры/HUD — детали модуля.
-6. Производительность холста: в draw-фазе `InfiniteCanvasView`/`renderer/*` **нельзя
-   аллоцировать** (`Path`, `Rect`, `Offset`, списки) — переиспользуй `CanvasRenderState`.
-7. **Схема Room** (`core/data/.../db/AppDatabase.kt`): `version = 2`, `exportSchema = true`
-   (json-схемы в `core/data/schemas/` коммитятся). **Миграций нет** — стоит
-   `fallbackToDestructiveMigration(dropAllTables = true)`: при росте `version` база
-   пересоздаётся с нуля, доски и папки пользователя теряются. Это осознанное решение
-   владельца; любое изменение сущностей = `version++` + явное упоминание, что данные
-   сбросятся. Не добавляй `Migration` «на будущее» без запроса.
-8. **Сортировка и пин на Home** живут в домене: `List<BoardSummary>.sortedForDisplay(BoardSortOrder)`
-   (`core/domain/model/BoardModels.kt`), не в SQL. Закреплённые доски **всегда** первыми
-   при любом порядке; `BoardSortOrder` — презентационный enum (переставлять безопасно),
-   не путать с `BrushType`. Пин не трогает `updated_at`.
+1. `core:domain` does not depend on Android UI/frameworks except `Uri`/`File` in ports.
+   Not allowed: Compose, Room, `presentation`, `data`, `feature`.
+2. `core:data` does not import `presentation`/`feature`/`core:canvas`;
+   `core:canvas` does not import `core:data`/screens/features; `feature:*` do not import
+   `core:data` or each other. The only place where implementations are created is `:app`
+   (`AppContainer`). The graph is checked by `scripts/check-module-boundaries.ps1`.
+3. **Board file format** (`core/data/.../BoardFileStorage.kt`). Currently
+   `FORMAT_VERSION = 2`, and **backward compatibility has been removed** (see the file's KDoc): reading
+   old versions is no longer supported. Therefore:
+   - any change to the layout/field order requires either `FORMAT_VERSION++` + fixtures
+     of old versions in `BoardFileStorageTest`, or a deliberate decision to reset
+     compatibility (then it is mentioned in the PR and in the file's KDoc);
+   - field order: `magic, version, viewport, strokes, images, settings`; inside a stroke
+     `id, brush.code, color, baseSize, opacity, bounds, points`; inside an image
+     `id, fileName, bounds, zIndex, isPinned, cropRect`; `settings` = palette count/colors + brush size;
+   - **the brush type is written as a stable code**, not `ordinal`: `CODE_BALLPOINT = 0`,
+     `CODE_HIGHLIGHTER = 3` (`brushTypeCode`/`brushTypeFromCode` in `BoardFileStorage`).
+     You may reorder the `BrushType` constants, but you may not change the codes; an unknown
+     code is read as `BALLPOINT`.
+4. Packages `com.infinitecanvas.board.*` are the public contract between modules. **A module's namespace
+   is unique** (matches its `R` class): you cannot import another module's `R`
+   (except `com.infinitecanvas.designsystem.R`). In `core:data` the implementation details are
+   `BoardDao`, `AppDatabase`, `BoardRepositoryImpl` (all `internal`); what is exposed outward is the
+   domain `BoardRepository` via `createBoardRepository(...)`, and that is what
+   `AppContainer` calls. `ImageAssetStorage`, `BoardFileStorage`, `ThumbnailGenerator`
+   remain public — only `AppContainer` sees them.
+5. The public API of `:core:canvas` is only `InfiniteCanvasView`, `BoardImageCache`,
+   `ImageDecoder`, `computeSelectionWorldBounds`; the rest is `internal`. Feature entry points —
+   `HomeRoute`/`BoardRoute`; ViewModel/controllers/HUD are module details.
+6. Canvas performance: in the draw phase `InfiniteCanvasView`/`renderer/*` **must not
+   allocate** (`Path`, `Rect`, `Offset`, lists) — reuse `CanvasRenderState`.
+7. **Room schema** (`core/data/.../db/AppDatabase.kt`): `version = 2`, `exportSchema = true`
+   (json schemas in `core/data/schemas/` are committed). **There are no migrations** —
+   `fallbackToDestructiveMigration(dropAllTables = true)` is set: when `version` grows, the database
+   is recreated from scratch, and the user's boards and folders are lost. This is a deliberate decision
+   by the owner; any change to entities = `version++` + an explicit mention that data
+   will be reset. Don't add `Migration` "for the future" without a request.
+8. **Sorting and pinning on Home** live in the domain: `List<BoardSummary>.sortedForDisplay(BoardSortOrder)`
+   (`core/domain/model/BoardModels.kt`), not in SQL. Pinned boards are **always** first
+   under any order; `BoardSortOrder` is a presentation enum (safe to reorder),
+   not to be confused with `BrushType`. Pinning does not touch `updated_at`.
 
-## Известные ловушки
+## Known pitfalls
 
-- **Gradle wrapper lock** — см. правило про Gradle выше.
-- **Convention-плагины** — `build-logic/` (included build). Библиотеки подключают
-  `id("infcanvas.android.library")` или `id("infcanvas.android.compose")` и задают только
-  `namespace`; compileSdk/minSdk/Java/testOptions уже там. Не дублируй их в модулях.
-- **Compose stability config** — `gradle/stability_config.conf`; модули Compose ссылаются
-  на него через `rootProject.file(...)`. При добавлении стабильного доменного класса
-  (передаётся в @Composable) дописывай его сюда.
-- **Тесты `:core:data`** — Robolectric `@Config(sdk = [31])`; `isIncludeAndroidResources = true`
-  уже включён. `@GraphicsMode(NATIVE)` нужен только тестам с растром
-  (`ThumbnailGeneratorTest`, `ImageAssetStorageTest`) — не копируй его механически.
-- **`:core:domain` тесты** — чистый JVM (JUnit + Truth), без Robolectric и MockK.
-- **`BoardViewModelTest`** (в `:feature:board`) управляет дебаунсом виртуальным временем:
-  `StandardTestDispatcher` + `advanceTimeBy`, а не `Unconfined`.
-- **`:core:canvas` androidTest** используют `FakeImageStore` из `:core:testing`, а не
-  реальный `ImageAssetStorage` (иначе тест тянет `:core:data`).
-- **Фикстуры** — только `:core:testing`; не дублируй `BrushFixtures`/`StrokeRealFixtures`
-  между `test` и `androidTest`.
-- **Долгое нажатие в sidebar** — `FolderSidebarItem` НЕ использует `NavigationDrawerItem`:
-  у него собственный `clickable`, который после long-press всё равно вызывает `onClick`
-  и схлопывает режим выделения. Элемент собран своим `Row` + `combinedClickable`
-  (единый обработчик tap/long-press). Не возвращай сюда `detectTapGestures` рядом с `onClick`.
-- **Фон для снятия выделения** (`BoardsGridPane`) — `clickable(indication = null,
-  interactionSource = ...)`, иначе поверх экрана проходит тёмная ripple-волна.
-  Мультивыбор досок и папок взаимоисключающий (`selectionMode` в `HomeUiState`).
-- **CI** — `.github/workflows/ci.yml`; границы модулей проверяются
-  `scripts/check-module-boundaries.ps1` в job `boundaries`, зависимости — `buildHealth`
-  в job `dependency-analysis`. Перед тем как ссылаться на CI, убедись, что прогон реально зелёный.
-- **`gradlew` должен быть `100755` в индексе git.** На Windows `core.filemode=false`, и
-  коммит может сбросить бит исполнения → в Linux CI `./gradlew: Permission denied (126)`.
-  Проверка: `git ls-files -s gradlew` (ждём `100755`); починка:
-  `git update-index --chmod=+x gradlew` и коммит. В `.gitattributes` закреплено `eol=lf`
-  для `gradlew`, чтобы CRLF не превращал shebang в `/bin/sh^M`.
-  Обходной путь в workflow — `bash ./gradlew`, но он не заменяет починку режима.
+- **Gradle wrapper lock** — see the Gradle rule above.
+- **Convention plugins** — `build-logic/` (included build). Libraries apply
+  `id("infcanvas.android.library")` or `id("infcanvas.android.compose")` and set only
+  `namespace`; compileSdk/minSdk/Java/testOptions are already there. Don't duplicate them in modules.
+- **Compose stability config** — `gradle/stability_config.conf`; Compose modules reference
+  it via `rootProject.file(...)`. When adding a stable domain class
+  (passed into a @Composable), add it here too.
+- **`:core:data` tests** — Robolectric `@Config(sdk = [31])`; `isIncludeAndroidResources = true`
+  is already enabled. `@GraphicsMode(NATIVE)` is needed only for bitmap tests
+  (`ThumbnailGeneratorTest`, `ImageAssetStorageTest`) — don't copy it mechanically.
+- **`:core:domain` tests** — pure JVM (JUnit + Truth), no Robolectric or MockK.
+- **`BoardViewModelTest`** (in `:feature:board`) drives the debounce with virtual time:
+  `StandardTestDispatcher` + `advanceTimeBy`, not `Unconfined`.
+- **`:core:canvas` androidTest** use `FakeImageStore` from `:core:testing`, not the
+  real `ImageAssetStorage` (otherwise the test pulls in `:core:data`).
+- **Fixtures** — only `:core:testing`; don't duplicate `BrushFixtures`/`StrokeRealFixtures`
+  between `test` and `androidTest`.
+- **Long press in the sidebar** — `FolderSidebarItem` does NOT use `NavigationDrawerItem`:
+  it has its own `clickable`, which after a long-press still calls `onClick`
+  and collapses selection mode. The element is built with its own `Row` + `combinedClickable`
+  (a single tap/long-press handler). Don't bring `detectTapGestures` back here next to `onClick`.
+- **Background for clearing selection** (`BoardsGridPane`) — `clickable(indication = null,
+  interactionSource = ...)`, otherwise a dark ripple wave passes over the screen.
+  Multi-select of boards and folders is mutually exclusive (`selectionMode` in
+  `HomeUiState`).
+- **CI** — `.github/workflows/ci.yml`; module boundaries are checked by
+  `scripts/check-module-boundaries.ps1` in the `boundaries` job, dependencies — `buildHealth`
+  in the `dependency-analysis` job. Before referring to CI, make sure the run is actually green.

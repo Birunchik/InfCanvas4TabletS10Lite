@@ -1,5 +1,8 @@
 package com.infinitecanvas.board.presentation.screen.board
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -8,12 +11,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardBottomHud
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardMediaHud
@@ -35,8 +43,22 @@ internal fun BoardScreen(
         viewModel.openBoard(boardId)
     }
 
+    // Внутри доски скрываем системные панели (статус-бар со временем/Wi-Fi/батареей
+    // и навигационную панель «выхода»), по свайпу они временно показываются (8).
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val activity = view.context.findActivity()
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     // flush асинхронен: back (системный или кнопка) навигирует только после записи.
-    // Флага «выход уже начат» нет, поэтому повторный back запустит flush ещё раз.
     val handleExit: () -> Unit = {
         viewModel.flushSaveAndThumbnail {
             onNavigateBack()
@@ -48,17 +70,16 @@ internal fun BoardScreen(
     val activeTool by viewModel.activeTool.collectAsState()
     val activeBrush by viewModel.activeBrush.collectAsState()
     val canUndo by viewModel.canUndo.collectAsState()
+    val canRedo by viewModel.canRedo.collectAsState()
     val presetColors by viewModel.presetColors.collectAsState()
     val selectedPresetIndex by viewModel.selectedPresetIndex.collectAsState()
     val isZoomLocked by viewModel.isZoomLocked.collectAsState()
     val selectedStrokeIds by viewModel.selectedStrokeIds.collectAsState()
     val hasClipboardContent by viewModel.hasClipboardContent.collectAsState()
     val isSelectedImagePinned by viewModel.isSelectedImagePinned.collectAsState()
-    // Отдельный поток только со scale: панорамирование не пересобирает BoardScreen,
-    // HUD обновляется лишь при смене масштаба.
     val zoomScale by viewModel.zoomScale.collectAsState()
-
     val hasSelectedImage by viewModel.hasSelectedImage.collectAsState()
+    val cropMode by viewModel.cropMode.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         CanvasLayer(
@@ -73,6 +94,7 @@ internal fun BoardScreen(
             activeTool = activeTool,
             activeBrush = activeBrush,
             canUndo = canUndo,
+            canRedo = canRedo,
             presetColors = presetColors,
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -83,7 +105,8 @@ internal fun BoardScreen(
             onSelectEraser = { viewModel.selectEraser() },
             onSelectLasso = { viewModel.selectLassoTool() },
             onUndo = { viewModel.undo() },
-            onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 2f) },
+            onRedo = { viewModel.redo() },
+            onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },
             onSelectColor = { viewModel.selectColor(it) },
             onSelectPresetIndex = { viewModel.selectPresetIndex(it) },
             onRemovePresetColor = { viewModel.removePresetColor(it) },
@@ -111,14 +134,28 @@ internal fun BoardScreen(
             hasClipboardContent = hasClipboardContent,
             isSelectedImagePinned = isSelectedImagePinned,
             hasSelectedImage = hasSelectedImage,
+            cropMode = cropMode,
+            onTogglePinSelectedImage = { viewModel.togglePinSelectedImage() },
             onToggleZoomLock = { viewModel.toggleZoomLock() },
-            onResetZoom = viewModel::resetViewport,
+            onResetZoom = viewModel::fitViewport,
             onCopySelected = { viewModel.copySelectedStrokes() },
             onPasteClipboard = { viewModel.pasteClipboardStrokes() },
             onDeleteSelected = { viewModel.deleteSelectedStrokes() },
-            onClearSelection = { viewModel.clearSelection() },
             onDeleteSelectedImage = { viewModel.deleteSelectedImage() },
-            onTogglePinSelectedImage = { viewModel.togglePinSelectedImage() },
+            onEnterCropMode = { viewModel.enterCropMode() },
+            onApplyCrop = { viewModel.exitCropMode(apply = true) },
+            onCancelCrop = { viewModel.exitCropMode(apply = false) }
         )
     }
+}
+
+// Разворачивает ContextWrapper до Activity (в Compose LocalView.current.context может
+// быть обёрткой), чтобы получить Window для управления системными панелями.
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }

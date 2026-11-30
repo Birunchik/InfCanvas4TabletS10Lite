@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,12 +42,14 @@ internal fun BoardTopBar(
     activeTool: CanvasTool,
     activeBrush: Brush,
     canUndo: Boolean,
+    canRedo: Boolean,
     presetColors: List<Int>,
     selectedPresetIndex: Int?,
     onSelectBrushType: (BrushType) -> Unit,
     onSelectEraser: () -> Unit,
     onSelectLasso: () -> Unit,
     onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onSetBrushSize: (Float) -> Unit,
     onSelectColor: (Int) -> Unit,
     onSelectPresetIndex: (Int?) -> Unit,
@@ -72,7 +75,7 @@ internal fun BoardTopBar(
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = Icons.Filled.Home,
                     contentDescription = stringResource(R.string.action_back_to_boards)
                 )
             }
@@ -129,6 +132,17 @@ internal fun BoardTopBar(
                     contentDescription = stringResource(R.string.action_undo)
                 )
             }
+
+            IconButton(
+                onClick = onRedo,
+                enabled = canRedo,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Redo,
+                    contentDescription = stringResource(R.string.action_redo)
+                )
+            }
         }
     }
 }
@@ -154,9 +168,6 @@ private fun BrushSelector(
 ) {
     val brushes: List<BrushSpec> = listOf(
         BrushSpec(BrushType.BALLPOINT, R.drawable.stylus_pen, R.string.brush_ballpoint),
-        BrushSpec(BrushType.FOUNTAIN, R.drawable.stylus_fountain_pen, R.string.brush_fountain),
-        BrushSpec(BrushType.MARKER, R.drawable.stylus_pencil, R.string.brush_marker),
-        // BrushSpec(BrushType.MARKER, R.drawable.ink_marker, R.string.brush_marker),
         BrushSpec(BrushType.HIGHLIGHTER, R.drawable.stylus_highlighter, R.string.brush_highlighter)
     )
 
@@ -209,7 +220,7 @@ private fun ToolIconToggle(
 }
 
 @Composable
-// Слайдер отдаёт сырые px; снап к кратным 2 и кламп 2..24 делает ViewModel,
+// Слайдер отдаёт сырые px; снап к кратным 4 и кламп 4..32 делает ViewModel (6.2),
 // поэтому coerceIn здесь — только защита отображения.
 private fun BrushSizeSlider(
     currentSize: Float,
@@ -224,12 +235,11 @@ private fun BrushSizeSlider(
             style = MaterialTheme.typography.labelSmall
         )
         Slider(
-            value = currentSize.coerceIn(2f, 36f),
+            value = currentSize.coerceIn(4f, 32f),
             onValueChange = onSizeChanged,
-            valueRange = 2f..24f,
-            // steps=16 даёт 18 позиций с шагом 2 px (34/17) — та же сетка, что у снапа
-            // в ViewModel, иначе значение «прыгало» бы между позициями.
-            steps = 16,
+            valueRange = 4f..32f,
+            // steps=6 даёт 8 позиций с шагом 4 px — та же сетка, что у снапа в ViewModel.
+            steps = 6,
             modifier = Modifier.height(32.dp)
         )
     }

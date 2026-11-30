@@ -1,105 +1,107 @@
 ---
 name: android-module
-description: Use when adding or changing code in the InfCanvas Android project: a new brush, canvas tool, board object type, file-format change, new module, or wiring a port — maps every feature to the exact modules and files to touch, plus the invariants that break silently (file format, ordinal, gestures priority).
+description: Use when adding or changing code in the InfCanvas Android project: a new brush, canvas tool, board object type, file-format change, new module, or wiring a port — maps every feature to the exact modules and files to touch, plus the invariants that break silently (file format, stable type codes, gestures priority).
 ---
 
-# InfCanvas: работа с модулями и фичами
+# InfCanvas: working with modules and features
 
-Сначала прочитай `.ai/AGENTS.md` и `.ai/docs/PROJECT_MAP.md` в корне проекта. Этот скилл — процедура
-«куда что трогать», чтобы не изобретать маршрут и не ломать невидимые инварианты.
+First read `.ai/AGENTS.md` and `.ai/docs/PROJECT_MAP.md` in the project root. This skill is the procedure
+for "where to touch what," so you don't have to invent the route and don't break invisible invariants.
 
-## 0. Сначала определи слой
+## 0. First determine the layer
 
-| Что меняешь | Модуль | Проверка |
+| What you're changing | Module | Check |
 |---|---|---|
-| Правило/модель/геометрия | `:core:domain` | тест в `core/domain/src/test`; `android.*`/`androidx.*` (кроме `Uri`/`File` в `port`) запрещены |
-| Хранение/БД/файл/превью | `:core:data` | тест в `core/data/src/test` (Robolectric) |
-| Жесты/отрисовка/кэши холста | `:core:canvas` | unit в `core/canvas/src/test`, жесты — `core/canvas/src/androidTest` |
-| Состояние экрана/UI | `:feature:board` или `:feature:home` | unit в `feature/<screen>/src/test`, UI — androidTest там же |
-| Тема/общие строки | `:core:designsystem` | — |
-| Фикстуры/фейки | `:core:testing` | — |
-| Сборка реализаций | `:app/.../di/AppContainer.kt` | — |
+| Rule/model/geometry | `:core:domain` | test in `core/domain/src/test`; `android.*`/`androidx.*` (except `Uri`/`File` in `port`) forbidden |
+| Storage/DB/file/preview | `:core:data` | test in `core/data/src/test` (Robolectric) |
+| Gestures/rendering/canvas caches | `:core:canvas` | unit in `core/canvas/src/test`, gestures — `core/canvas/src/androidTest` |
+| Screen state/UI | `:feature:board` or `:feature:home` | unit in `feature/<screen>/src/test`, UI — androidTest there too |
+| Theme/shared strings | `:core:designsystem` | — |
+| Fixtures/fakes | `:core:testing` | — |
+| Wiring implementations | `:app/.../di/AppContainer.kt` | — |
 
-Если фича должна получить данные во ViewModel, а он знает только `BoardRepository`,
-**не тащи туда `core:data`** — добавь метод/порт в `:core:domain`.
+If a feature needs to get data into the ViewModel, and it only knows `BoardRepository`,
+**don't drag `core:data` in there** — add a method/port in `:core:domain`.
 
-## 1. Новая кисть (`BrushType`)
+## 1. New brush (`BrushType`)
 
-Порядок критичен: `BrushType.ordinal` **пишется в файл доски** (см. `BoardFileStorage`).
+Order doesn't matter: the brush type is written to the board file with a **stable code** (`brushTypeCode`
+in `BoardFileStorage`), not `ordinal`. Codes must not be changed.
 
-1. `core/domain/.../model/Brush.kt` — новый тип **только в конец enum**; ветка в `Brush.calculateWidth`.
-2. `core/data/.../storage/BoardFileStorage.kt` — если формат меняется: `FORMAT_VERSION++`,
-   ветка чтения старых `ordinal → type` (если совместимость нужна) или явный сброс
-   совместимости в KDoc; обнови фикстуры `BoardFileStorageTest`.
-3. `core/domain/.../model/Stroke.kt` — множитель `visualWidth` в `Stroke.create` (padding `bounds`).
-4. `core/domain/.../spatial/Quadtree.kt` — `isStrokeHitByCircle` (полуширина для ластика).
-5. `core/canvas/.../StrokeGeometryCache.kt` — `buildGeometry` и все места с шириной
-   (ширина берётся только через `Brush.calculateWidth`, не дублируй формулу).
-6. `core/canvas/.../renderer/CanvasRenderer.kt` — как рисовать (Stroke/Fill/свои слои).
-7. `feature/board/.../viewControllers/BoardToolController.kt` — `selectBrushType` (opacity по умолчанию).
-8. `feature/board/.../huds/BoardTopBar.kt` — чип в `BrushSelector`.
-9. `feature/board/src/main/res/values/strings.xml` — подпись `brush_*`.
-10. `core/data/.../storage/ThumbnailGenerator.kt` — как кисть выглядит на превью (если отличается).
+1. `core/domain/.../model/Brush.kt` — new type in the enum; branch in `Brush.calculateWidth`.
+2. `core/data/.../storage/BoardFileStorage.kt` — new stable type code +
+   mapping in `brushTypeFromCode` (unknown code is read as `BALLPOINT`);
+   if the layout changes — `FORMAT_VERSION++` and an explicit compatibility reset in the KDoc;
+   update the `BoardFileStorageTest` fixtures.
+3. `core/domain/.../model/Stroke.kt` — `visualWidth` multiplier in `Stroke.create` (`bounds` padding).
+4. `core/domain/.../spatial/Quadtree.kt` — `isStrokeHitByCircle` (half-width for the eraser).
+5. `core/canvas/.../StrokeGeometryCache.kt` — `buildGeometry` and all places with width
+   (width is taken only via `Brush.calculateWidth`, don't duplicate the formula).
+6. `core/canvas/.../renderer/CanvasRenderer.kt` — how to draw (Stroke/Fill/own layers).
+7. `feature/board/.../viewControllers/BoardToolController.kt` — `selectBrushType` (default opacity).
+8. `feature/board/.../huds/BoardTopBar.kt` — chip in `BrushSelector`.
+9. `feature/board/src/main/res/values/strings.xml` — label `brush_*`.
+10. `core/data/.../storage/ThumbnailGenerator.kt` — how the brush looks in the preview (if different).
 
-**Тест:** `BrushCalculateWidthTest` / `BuildGeometryTest` (+ новый тип), тест round-trip в
-`BoardFileStorageTest` на новый `ordinal`.
+**Test:** `BrushCalculateWidthTest` / `BuildGeometryTest` (+ new type), round-trip test in
+`BoardFileStorageTest` for the new type code.
 
-## 2. Новый инструмент (`CanvasTool`)
+## 2. New tool (`CanvasTool`)
 
-1. `core/domain/model/CanvasTool.kt` — значение enum.
-2. `core/canvas/.../CanvasGestureHandler.kt` — место в приоритетах (`detectCanvasGestures`)
-   **и** отдельный `handleXxx` по образцу `handleLassoGesture`.
-3. `core/canvas/.../gestures/CanvasGestures.kt` — низкоуровневые хелперы (накопление точек, hit-test).
+1. `core/domain/model/CanvasTool.kt` — enum value.
+2. `core/canvas/.../CanvasGestureHandler.kt` — place in the priorities (`detectCanvasGestures`)
+   **and** a separate `handleXxx` following the pattern of `handleLassoGesture`.
+3. `core/canvas/.../gestures/CanvasGestures.kt` — low-level helpers (point accumulation, hit-test).
 4. `feature/board/.../viewControllers/BoardToolController.kt` — `selectXxx()` + `onClearSelectionRequested`.
-5. HUD: `huds/BoardTopBar.kt` или `huds/BoardBottomHud.kt`.
-6. Отрисовка: новый файл в `core/canvas/.../renderer/` + вызов в `InfiniteCanvasView` **в правильном слое**.
-7. Буферы состояния кадра — в `renderer/CanvasRenderState.kt` (иначе аллокации в draw).
+5. HUD: `huds/BoardTopBar.kt` or `huds/BoardBottomHud.kt`.
+6. Rendering: a new file in `core/canvas/.../renderer/` + a call in `InfiniteCanvasView` **in the correct layer**.
+7. Frame state buffers — in `renderer/CanvasRenderState.kt` (otherwise allocations in draw).
 
-**Не забыть:** инструмент не должен перехватывать жесты, когда активен другой; жест читает
-состояние через лямбды-провайдеры (`activeTool()`, `viewportState()`), а не из композиции.
+**Don't forget:** the tool must not intercept gestures when another is active; the gesture reads
+state through lambda providers (`activeTool()`, `viewportState()`), not from the composition.
 
-## 3. Новый тип объекта (фигуры, текст, стикеры) — самое дорогое
+## 3. New object type (shapes, text, stickers) — the most expensive
 
-1. **Модель** — `core/domain/model/` + поле в `BoardDocument`/`BoardModels`.
-2. **Формат** — `core/data/.../BoardFileStorage.kt`: новые поля в конец, `FORMAT_VERSION++`,
-   `writeInt(count)` перед списком (как у `strokes`/`images`), чтение старых версий с дефолтом.
-3. **Репозиторий** — `core/domain/repository/BoardRepository.kt` + `core/data/repository/BoardRepositoryImpl.kt`.
-4. **Состояние** — новый `XxxController` в `feature/board/.../viewControllers/` по образцу
-   `BoardImageController` (StateFlow + мутации + `onContentChanged()`); зарегистрировать
-   в `BoardViewModel` и проксировать.
-5. **Отрисовка** — `core/canvas/.../renderer/`; порядок слоёв в `InfiniteCanvasView`.
-6. **Хит-тест/жесты** — `gestures/ImageGestureHandler.kt` как образец (углы, тело, приоритет).
-7. **Выделение** — взаимоисключение через `onSelectionActivated`.
-8. **Undo** — сейчас только штрихи.
-9. **Превью** — `core/data/.../ThumbnailGenerator.kt`.
-10. **Размер файла** — полный payload переписывается каждые 1.5 с; тяжёлые объекты — отдельный файл/журнал.
+1. **Model** — `core/domain/model/` + field in `BoardDocument`/`BoardModels`.
+2. **Format** — `core/data/.../BoardFileStorage.kt`: new fields at the end, `FORMAT_VERSION++`,
+   `writeInt(count)` before the list (as for `strokes`/`images`), reading old versions with a default.
+3. **Repository** — `core/domain/repository/BoardRepository.kt` + `core/data/repository/BoardRepositoryImpl.kt`.
+4. **State** — a new `XxxController` in `feature/board/.../viewControllers/` following the pattern of
+   `BoardImageController` (StateFlow + mutations + `onContentChanged()`); register
+   in `BoardViewModel` and proxy.
+5. **Rendering** — `core/canvas/.../renderer/`; layer order in `InfiniteCanvasView`.
+6. **Hit-test/gestures** — `gestures/ImageGestureHandler.kt` as a reference (corners, body, priority).
+7. **Selection** — mutual exclusion via `onSelectionActivated`.
+8. **Undo** — currently only strokes.
+9. **Preview** — `core/data/.../ThumbnailGenerator.kt`.
+10. **File size** — the full payload is rewritten every 1.5 s; heavy objects — a separate file/journal.
 
-## 4. Изменение формата (`BoardFileStorage`)
+## 4. Format change (`BoardFileStorage`)
 
-- Версия только вверх; сейчас `FORMAT_VERSION = 1` и обратная совместимость удалена:
-  чтение другой версии даёт пустую доску. Меняешь раскладку — подними версию и опиши
-  решение в KDoc/PR.
-- Никаких `ordinal` без таблицы `ordinal → type` по версиям.
-- Замена файла: `tmp → fsync → ATOMIC_MOVE` (сейчас `delete()` + `renameTo()` без проверки).
-- Ошибка чтения **не должна** превращаться в пустой холст молча (автосейв затрёт доску).
-- Обязательный тест: round-trip текущей раскладки + битый MAGIC/версия.
+- Version only upward; currently `FORMAT_VERSION = 1` and backward compatibility has been removed:
+  reading a different version yields an empty board. Changing the layout — bump the version and describe
+  the decision in the KDoc/PR.
+- No `ordinal` in the file: only stable type codes (`brushTypeCode`).
+- File replacement: `tmp → fsync → ATOMIC_MOVE` (currently `delete()` + `renameTo()` without checking).
+- A read error **must not** silently turn into an empty canvas (autosave will overwrite the board).
+- Mandatory test: round-trip of the current layout + corrupted MAGIC/version.
 
-## 5. Сборка/границы
+## 5. Build/boundaries
 
-- Новый модуль: `settings.gradle.kts` → `plugins { id("infcanvas.android.library") }`
-  (или `id("infcanvas.android.compose")` для Compose) → `android { namespace = ... }` →
-  зависимости → добавить модуль в `scripts/check-module-boundaries.ps1`.
-  compileSdk/minSdk/Java/testOptions приходят из `build-logic/`, не дублируй.
-- Зависимость на другой модуль — `implementation`; `api` только если тип модуля есть
-  в публичной сигнатуре.
-- После изменений: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-module-boundaries.ps1`;
-  `.\gradlew.bat testDebugUnitTest`; при необходимости `buildHealth` и `connectedDebugAndroidTest`.
+- New module: `settings.gradle.kts` → `plugins { id("infcanvas.android.library") }`
+  (or `id("infcanvas.android.compose")` for Compose) → `android { namespace = ... }` →
+  dependencies → add the module to `scripts/check-module-boundaries.ps1`.
+  compileSdk/minSdk/Java/testOptions come from `build-logic/`, don't duplicate.
+- Dependency on another module — `implementation`; `api` only if the module's type appears
+  in the public signature.
+- After changes: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-module-boundaries.ps1`;
+  `.\gradlew.bat testDebugUnitTest`; if needed `buildHealth` and `connectedDebugAndroidTest`.
 
-## 6. Чек-лист перед завершением
+## 6. Checklist before finishing
 
-- [ ] Новый код лежит в правильном модуле, границы не нарушены.
-- [ ] Тест в модуле изменённого кода и он падал до фикса.
-- [ ] Формат/ordinal не сломаны (или осознанно сброшена совместимость в KDoc + PR).
-- [ ] Новые строки — в `strings.xml`, константы — в одном месте.
-- [ ] Поведение жестов не конфликтует (лассо/ластик/фото).
-- [ ] `.ai/docs/PROJECT_MAP.md`/`.ai/docs/TESTING.md` обновлены, если поменялась структура.
+- [ ] New code is in the correct module, boundaries are not violated.
+- [ ] Test in the module of the changed code, and it failed before the fix.
+- [ ] Format/type codes are not broken (or compatibility is deliberately reset in the KDoc + PR).
+- [ ] New strings — in `strings.xml`, constants — in one place.
+- [ ] Gesture behavior doesn't conflict (lasso/eraser/photo).
+- [ ] `.ai/docs/PROJECT_MAP.md`/`.ai/docs/TESTING.md` updated if the structure changed.

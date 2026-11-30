@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,10 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.infinitecanvas.feature.board.R
 
 @Composable
@@ -50,18 +53,25 @@ internal fun ColorPickerSection(
     // цвету открывает палитру, и правки пишутся в пресет, а не в кисть.
     var menuExpanded by remember { mutableStateOf(false) }
 
+    // Высота Row-якоря в пикселях — нужна, чтобы открыть Popup ровно под ним.
+    // Снимаем через onGloballyPositioned, а не хардкодим, чтобы не сломаться
+    // при смене размера IconButton / темы.
+    var anchorHeightPx by remember { mutableIntStateOf(0) }
+
     // Нулевой пресет — закреплён: его нельзя ни удалить, ни перекрасить.
     val immutableIndex = 0
 
     Box {
         Row(
+            modifier = Modifier.onGloballyPositioned { anchorHeightPx = it.size.height },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Пресеты прокручиваются по горизонтали; кнопка "+" при этом остаётся на месте.
+            // Фиксированная ширина ~5 кружков (5.2): остальные цвета доступны прокруткой (5.3).
             Row(
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    .width(164.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -129,49 +139,67 @@ internal fun ColorPickerSection(
             }
         }
 
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            modifier = Modifier.width(276.dp),
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface, // Возвращаем surface, чтобы тень работала корректно
-            shadowElevation = 2.dp, // Гораздо меньшая тень (по умолчанию обычно 3-6 dp)
-            tonalElevation = 0.dp   // Убираем дополнительную тональную тень Material 3
-        ) {
-            val isImmutablePreset = selectedPresetIndex == immutableIndex
+        if (menuExpanded) {
+            Popup(
+                onDismissRequest = { menuExpanded = false },
+                // focusable + dismissOnClickOutside/BackPress = поведение DropdownMenu:
+                // клик снаружи или системный back закрывают меню.
+                properties = PopupProperties(
+                    focusable = true,
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = true
+                ),
+                // TopStart выравнивает Popup по верхнему-левому углу Box (то есть по Row).
+                alignment = Alignment.TopStart,
+                offset = IntOffset(
+                    x = 0,
+                    y = anchorHeightPx
+                )
+            ) {
+                // Surface заменяет внутренний контейнер DropdownMenu: скругление,
+                // тень, surface — но без встроенного DropdownMenuVerticalPadding (8dp).
+                Surface(
+                    modifier = Modifier.width(276.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    tonalElevation = 0.dp
+                ) {
+                    val isImmutablePreset = selectedPresetIndex == immutableIndex
 
-            // Пиннить можно только новый цвет; удалять — только существующий, не последний
-            // и не закреплённый; кнопки именно неактивны, а не скрыты, чтобы меню не меняло высоту.
-            val canPin = selectedPresetIndex == null
-            val canDelete = selectedPresetIndex != null &&
-                    !isImmutablePreset &&
-                    presetColors.size > 1
+                    // Пиннить можно только новый цвет; удалять — только существующий,
+                    // не последний и не закреплённый. Кнопки именно неактивны, а не
+                    // скрыты, чтобы меню не меняло высоту.
+                    val canPin = selectedPresetIndex == null
+                    val canDelete = !isImmutablePreset && selectedPresetIndex != null
 
-            MiniatureColorPickerContent(
-                initialColorInt = activeBrushColor,
-                canPin = canPin,
-                canDelete = canDelete,
-                onColorChanged = { colorInt ->
-                    when {
-                        isImmutablePreset -> Unit
-                        selectedPresetIndex != null -> onUpdatePresetColor(selectedPresetIndex, colorInt)
-                        else -> onSelectColor(colorInt)
-                    }
-                },
-                onPinColor = { colorInt ->
-                    if (canPin) {
-                        onPinColor(colorInt)
-                    }
-                    menuExpanded = false
-                },
-                onDeleteColor = {
-                    if (canDelete) {
-                        onRemovePresetColor(selectedPresetIndex)
-                        onSelectPresetIndex(null)
-                    }
-                    menuExpanded = false
+                    MiniatureColorPickerContent(
+                        initialColorInt = activeBrushColor,
+                        canPin = canPin,
+                        canDelete = canDelete,
+                        onColorChanged = { colorInt ->
+                            when {
+                                isImmutablePreset -> Unit
+                                selectedPresetIndex != null -> onUpdatePresetColor(selectedPresetIndex, colorInt)
+                                else -> onSelectColor(colorInt)
+                            }
+                        },
+                        onPinColor = { colorInt ->
+                            if (canPin) {
+                                onPinColor(colorInt)
+                            }
+                            menuExpanded = false
+                        },
+                        onDeleteColor = {
+                            if (canDelete) {
+                                onRemovePresetColor(selectedPresetIndex)
+                                onSelectPresetIndex(null)
+                            }
+                            menuExpanded = false
+                        }
+                    )
                 }
-            )
+            }
         }
     }
 }

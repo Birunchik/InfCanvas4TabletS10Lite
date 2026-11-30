@@ -5,6 +5,7 @@ import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.testing.FakeIdGenerator
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -32,7 +33,8 @@ class BoardStrokeControllerSelectionBoundsTest {
             scope = scope,
             idGenerator = idGenerator,
             onContentChanged = {},
-            onSelectionActivated = {}
+            onSelectionActivated = {},
+            onBeforeMutation = {}
         )
 
     private fun stroke(id: Long, minX: Double, minY: Double, size: Double = 10.0): Stroke =
@@ -108,20 +110,21 @@ class BoardStrokeControllerSelectionBoundsTest {
     }
 
     @Test
-    fun `index is rebuilt after undo`() {
+    fun `index is rebuilt after restoreStrokes`() {
         val c = controller()
         val s1 = stroke(1L, 0.0, 0.0)
         c.setInitialStrokes(listOf(s1))
 
-        // Коммитим второй штрих далеко в стороне, затем откатываем.
+        // Коммитим второй штрих далеко в стороне, затем восстанавливаем список без него.
         val s2 = stroke(2L, 2000.0, 2000.0)
         c.onStrokeCommitted(s2)
         c.selectStrokes(setOf(2L))
         assertNotNull(c.selectionBounds.value)
 
-        c.undo()
-        // После undo s2 больше нет в списке — рамка по его id должна стать null,
-        // а не взяться из устаревшего индекса.
+        // Аналог undo в ViewModel: restoreStrokes + restoreSelection.
+        c.restoreStrokes(persistentListOf(s1))
+        c.restoreSelection(emptySet())
+        // После восстановления s2 больше нет — рамка по его id должна стать null.
         c.selectStrokes(setOf(2L))
         assertNull(c.selectionBounds.value)
     }

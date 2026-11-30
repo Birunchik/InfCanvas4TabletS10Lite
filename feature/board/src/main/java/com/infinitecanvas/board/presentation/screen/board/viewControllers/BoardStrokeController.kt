@@ -16,13 +16,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-// Штрихи — PersistentList: pushUndoSnapshot кладёт ссылку на старую версию, а не
-// копию, поэтому undo дешёвый и не может испортить текущий список.
+// Штрихи — PersistentList: снапшоты истории хранят ссылку на старую версию, а не
+// копию, поэтому undo/redo дешёвые и не могут испортить текущий список.
+//
+// История живёт в BoardViewModel (единая для штрихов/картинок/выделения), а контроллер
+// лишь сообщает «сейчас произойдёт мутация» через onBeforeMutation. Группировка ластика —
+// здесь: один onBeforeMutation на непрерывный жест ластика.
 internal class BoardStrokeController(
     scope: CoroutineScope,
     private val idGenerator: IdGenerator,
     private val onContentChanged: () -> Unit,
-    private val onSelectionActivated: () -> Unit
+    private val onSelectionActivated: () -> Unit,
+    private val onBeforeMutation: () -> Unit
 ) {
     private val _strokes = MutableStateFlow<PersistentList<Stroke>>(persistentListOf())
     val strokes: StateFlow<PersistentList<Stroke>> = _strokes.asStateFlow()
@@ -35,13 +40,9 @@ internal class BoardStrokeController(
 
     // Мутабельный quadtree: insert/remove обновляют in-place, StateFlow не эмитит
     // на мутациях (тот же instance по ==). Эмитит только при замене instance
-    // (undo, setInitialStrokes) — чтобы UI перерисовал с новым деревом.
+    // (undo/redo, setInitialStrokes) — чтобы UI перерисовал с новым деревом.
     private val _quadtree = MutableStateFlow(Quadtree.build(emptyList()))
     val quadtree: StateFlow<Quadtree> = _quadtree.asStateFlow()
-
-    private val undoStack = ArrayDeque<PersistentList<Stroke>>()
-    private val _canUndo = MutableStateFlow(false)
-    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
 
     private val _clipboardStrokes = MutableStateFlow<List<Stroke>>(emptyList())
     val hasClipboardContent: StateFlow<Boolean> = _clipboardStrokes
@@ -50,16 +51,11 @@ internal class BoardStrokeController(
 
     private var pasteCascadeCount = 0
 
+    // Группировка ластика: непрерывный жест (до отпускания) = одна мутация истории.
+    private var eraseSessionActive = false
+    private var eraseHistoryRecorded = false
+
     // Инвариант: _selectionBounds = computeSelectionWorldBounds(_strokes, _selectedStrokeIds).
-    // Единственная точка записи bounds из IDs; moveSelectedStrokes сознательно
-    // не использует хелпер — там арифметика +dx/+dy дешевле полного пересчёта
-    // и корректна, пока bounds согласованы (а они согласованы, потому что все
-    // остальные мутаторы идут через этот хелпер).
-    //
-    // Пересчёт идёт по индексу id → bounds: при 10k штрихов и клике по одному объекту
-    // полный проход по _strokes был бы O(N) на каждое выделение. Индекс инвалидируется
-    // при любой мутации списка (см. invalidateBoundsIndex), поэтому рамка не может
-    // показать старую геометрию.
     private fun recomputeSelectionBounds() {
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty()) {
@@ -69,7 +65,6 @@ internal class BoardStrokeController(
         _selectionBounds.value = computeSelectionWorldBounds(ids, boundsIndex())
     }
 
-    // null — индекс надо перестроить. Сбрасывается в true любым мутатором _strokes.
     private var boundsIndexDirty = true
     private var cachedBoundsById: Map<Long, WorldBounds>? = null
 
@@ -93,11 +88,8 @@ internal class BoardStrokeController(
         return result
     }
 
-    // История не переживает загрузку: undo вернул бы штрихи прошлой доски. Выделение
-    // тоже сбрасывается — id из старого документа невалидны.
+    // История не переживает загрузку; выделение сбрасывается — id из старого документа невалидны.
     fun setInitialStrokes(strokes: List<Stroke>) {
-        undoStack.clear()
-        _canUndo.value = false
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
         val persistent = strokes.toPersistentList()
@@ -106,9 +98,32 @@ internal class BoardStrokeController(
         _quadtree.value = Quadtree.build(persistent)
     }
 
+    /** Восстанавливает штрихи из снапшота истории (undo/redo). */
+    fun restoreStrokes(strokes: PersistentList<Stroke>) {
+        _strokes.value = strokes
+        invalidateBoundsIndex()
+        _quadtree.value = Quadtree.build(strokes)
+    }
+
+    /** Восстанавливает выделение из снапшота истории. */
+    fun restoreSelection(ids: Set<Long>) {
+        _selectedStrokeIds.value = ids
+        recomputeSelectionBounds()
+    }
+
+    fun beginEraseSession() {
+        eraseSessionActive = true
+        eraseHistoryRecorded = false
+    }
+
+    fun endEraseSession() {
+        eraseSessionActive = false
+        eraseHistoryRecorded = false
+    }
+
     fun onStrokeCommitted(stroke: Stroke) {
+        onBeforeMutation()
         val currentList = _strokes.value
-        pushUndoSnapshot(currentList)
         _strokes.value = currentList.adding(stroke)
         invalidateBoundsIndex()
         _quadtree.value.insert(stroke)  // in-place, без эмита
@@ -121,7 +136,12 @@ internal class BoardStrokeController(
         val filtered = currentList.removingAll { it.id in idsToRemove }
         if (filtered.size == currentList.size) return
 
-        pushUndoSnapshot(currentList)
+        // Непрерывный жест ластика = одна мутация истории (2.1).
+        if (!eraseSessionActive || !eraseHistoryRecorded) {
+            onBeforeMutation()
+            eraseHistoryRecorded = true
+        }
+
         _strokes.value = filtered
         invalidateBoundsIndex()
         idsToRemove.forEach { _quadtree.value.remove(it) }
@@ -155,7 +175,7 @@ internal class BoardStrokeController(
         val currentList = _strokes.value
         val filtered = currentList.removingAll { it.id in ids }
         if (filtered.size != currentList.size) {
-            pushUndoSnapshot(currentList)
+            onBeforeMutation()
             _strokes.value = filtered
             invalidateBoundsIndex()
             ids.forEach { _quadtree.value.remove(it) }
@@ -170,8 +190,8 @@ internal class BoardStrokeController(
     fun moveSelectedStrokes(dx: Double, dy: Double) {
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty() || (dx == 0.0 && dy == 0.0)) return
+        onBeforeMutation()
         val currentList = _strokes.value
-        pushUndoSnapshot(currentList)
 
         val movedStrokes = ArrayList<Stroke>(ids.size)
         _strokes.value = currentList
@@ -184,17 +204,11 @@ internal class BoardStrokeController(
             }
             .toPersistentList()
 
-        // bounds перемещённых штрихов изменились — индекс id → bounds больше не валиден.
-        // Следующий recomputeSelectionBounds (после драга) обязан пересобрать его,
-        // иначе рамка выделения считалась бы по старой геометрии.
         invalidateBoundsIndex()
 
         ids.forEach { _quadtree.value.remove(it) }
         movedStrokes.forEach { _quadtree.value.insert(it) }
 
-        // Арифметика вместо recomputeSelectionBounds(): полный пересчёт на каждом
-        // drag-кадре — O(N), а сдвиг bounds на +dx/+dy — O(1). Корректно, потому
-        // что bounds согласованы с выделением (инвариант выше).
         _selectionBounds.value?.let { b ->
             _selectionBounds.value = WorldBounds(
                 minX = b.minX + dx,
@@ -219,11 +233,11 @@ internal class BoardStrokeController(
 
     // id берётся у генератора: nanoTime давал значения, не связанные с порядком
     // создания (на нём держится порядок наложения) и не гарантировал уникальность.
-    // Каскадный сдвиг по 28 px сохранён.
     fun pasteClipboardStrokes() {
         val clipboard = _clipboardStrokes.value
         if (clipboard.isEmpty()) return
 
+        onBeforeMutation()
         pasteCascadeCount++
         val offsetStep = 28.0 * pasteCascadeCount
 
@@ -234,7 +248,6 @@ internal class BoardStrokeController(
         }
 
         val currentList = _strokes.value
-        pushUndoSnapshot(currentList)
         _strokes.value = currentList.addingAll(pastedStrokes)
         invalidateBoundsIndex()
         pastedStrokes.forEach { _quadtree.value.insert(it) }
@@ -244,30 +257,5 @@ internal class BoardStrokeController(
         recomputeSelectionBounds()
         onSelectionActivated()
         onContentChanged()
-    }
-
-    // Undo возвращает immutable-снапшот и пересобирает quadtree целиком: in-place
-    // удаления не откатить. Выделение сбрасывается — этих id в снапшоте может не быть.
-    fun undo() {
-        if (undoStack.isEmpty()) return
-        val previous = undoStack.removeLast()
-        _strokes.value = previous
-        invalidateBoundsIndex()
-        // Полная пересборка: O(N log N), ~2–5 ms для 10k штрихов.
-        _quadtree.value = Quadtree.build(previous)
-        _canUndo.value = undoStack.isNotEmpty()
-        _selectedStrokeIds.value = emptySet()
-        _selectionBounds.value = null
-        onContentChanged()
-    }
-
-    // Лимит 40 ограничивает память, а не число шагов: снапшоты структурно делят узлы
-    // с текущим списком, поэтому мелкая правка стоит дёшево.
-    private fun pushUndoSnapshot(snapshot: PersistentList<Stroke>) {
-        if (undoStack.size >= 40) {
-            undoStack.removeFirst()
-        }
-        undoStack.addLast(snapshot)
-        _canUndo.value = true
     }
 }

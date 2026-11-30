@@ -1,10 +1,10 @@
-# AGENTS.md — указатель для AI-агентов
+# AGENTS.md — a pointer for AI agents
 
-Полные правила проекта InfCanvas, карта модулей и инструкции по тестам лежат в `.ai/`:
+The full InfCanvas project rules, module map, and test instructions live in `.ai/`:
 
-1. `.ai/AGENTS.md` — правила, инварианты (граф слоёв, бинарный формат доски), ловушки.
-2. `.ai/docs/PROJECT_MAP.md` — модули, зависимости, «куда что класть».
-3. `.ai/docs/TESTING.md` — стек тестов и команды.
-4. `.ai/skills/android-module/SKILL.md` — процедуры «новая кисть / инструмент / тип объекта / формат».
+1. `.ai/AGENTS.md` — rules, invariants (layer graph, board binary format), pitfalls.
+2. `.ai/docs/PROJECT_MAP.md` — modules, dependencies, "where to put what".
+3. `.ai/docs/TESTING.md` — test stack and commands.
+4. `.ai/skills/android-module/SKILL.md` — procedures "new brush / tool / object type / format".
 
-Перед правками кода прочитай пункты 1–3; для задач про кисти/инструменты/формат — пункт 4.
+Before making code changes, read items 1–3; for tasks about brushes/tools/format — item 4.

@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.BrushType
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
@@ -16,6 +18,7 @@ import com.infinitecanvas.board.presentation.screen.board.viewControllers.BoardS
 import com.infinitecanvas.board.presentation.screen.board.viewControllers.BoardToolController
 import com.infinitecanvas.board.presentation.screen.board.viewControllers.BoardViewportController
 import java.io.File
+import kotlinx.collections.immutable.PersistentList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,6 +40,15 @@ import kotlin.time.Duration.Companion.milliseconds
 
 // Дебаунс автосохранения: пауза тишины после последней правки.
 private val AUTO_SAVE_DEBOUNCE = 1_500L.milliseconds
+
+// Единый снимок истории undo/redo: штрихи + картинки + выделение. Штрихи — PersistentList
+// (дешёвые снапшоты), картинки — immutable список, выделение — Set. Снимок хранит ссылки,
+// поэтому дёшев и не копирует геометрию.
+private data class BoardSnapshot(
+    val strokes: PersistentList<Stroke>,
+    val images: List<BoardImage>,
+    val selectedStrokeIds: Set<Long>
+)
 
 // Контроллеры — единственный источник состояния; ViewModel не держит копий
 // штрихов/картинок и лишь связывает их колбэками, поэтому flush читает их снапшоты.
@@ -58,7 +71,6 @@ internal class BoardViewModel(
     private var currentBoardId: Long? = null
     // Один активный таймер на все правки: scheduleAutoSave отменяет предыдущий,
     // то есть это дебаунс, а не очередь последовательных записей.
-    // Отменяется только фаза delay — сама запись идёт в NonCancellable.
     private var saveTimerJob: Job? = null
     // Запрос «перегенерировать превью» переживает схлопывание нескольких правок в один таймер.
     private var pendingThumbnailRequest: Boolean = false
@@ -66,27 +78,35 @@ internal class BoardViewModel(
     private val saveMutex = Mutex()
     private var hasUnsavedChanges: Boolean = false
 
-    // Guard от повторного openBoard той же доски: пока идёт загрузка,
-    // currentBoardId ещё не выставлен, и без этого флага LaunchedEffect(boardId)
-    // мог бы запустить загрузку дважды. Это не UI-флаг — подписчиков нет.
+    // Guard от повторного openBoard той же доски.
     private val _isBoardLoadInProgress = MutableStateFlow(true)
 
-    // Флаг «выход уже начат»: защищает от двойного flushSaveAndThumbnail
-    // (повторный back, back + кнопка в топбаре). Вызовы идут только с main-потока
-    // (BackHandler, onClick, onCleared), поэтому обычный var достаточен —
-    // check-and-set не пересекается между потоками. После back экран и VM
-    // уничтожаются, сбрасывать флаг не нужно.
+    // Флаг «выход уже начат».
     private var isExiting: Boolean = false
+
+    // ── Единая история undo/redo ──
+    private val undoStack = ArrayDeque<BoardSnapshot>()
+    private val redoStack = ArrayDeque<BoardSnapshot>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
     private val viewportController = BoardViewportController(
         onViewportChanged = { scheduleAutoSave(regenerateThumbnail = false) }
     )
 
+    // onBeforeMutation вызывается ДО любой undoable-мутации и кладёт снимок «до» в
+    // undoStack. Ссылки на strokeController/imageController разрешаются лениво (в момент
+    // вызова), поэтому порядок инициализации свойств не важен.
+    private val onBeforeMutation: () -> Unit = { recordHistory() }
+
     private val strokeController: BoardStrokeController = BoardStrokeController(
         scope = viewModelScope,
         idGenerator = idGenerator,
         onContentChanged = { scheduleAutoSave(regenerateThumbnail = true) },
-        onSelectionActivated = { imageController.clearSelection() }
+        onSelectionActivated = { imageController.clearSelection() },
+        onBeforeMutation = onBeforeMutation
     )
 
     private val imageController: BoardImageController = BoardImageController(
@@ -95,15 +115,25 @@ internal class BoardViewModel(
         idGenerator = idGenerator,
         viewportController = viewportController,
         onContentChanged = { scheduleAutoSave(regenerateThumbnail = true) },
-        onSelectionActivated = { strokeController.clearSelection() }
+        onSelectionActivated = { strokeController.clearSelection() },
+        onBeforeMutation = onBeforeMutation
     )
 
     private val toolController = BoardToolController(
         onClearSelectionRequested = {
             strokeController.clearSelection()
             imageController.clearSelection()
-        }
+        },
+        onSettingsChanged = { scheduleAutoSave(regenerateThumbnail = false) }
     )
+
+    // ── Crop-режим (неразрушающая обрезка) ──
+    private val _cropMode = MutableStateFlow(false)
+    val cropMode: StateFlow<Boolean> = _cropMode.asStateFlow()
+    private val _cropImageId = MutableStateFlow<Long?>(null)
+    val cropImageId: StateFlow<Long?> = _cropImageId.asStateFlow()
+    private val _cropInnerRect = MutableStateFlow(CropRect.FULL)
+    val cropInnerRect: StateFlow<CropRect> = _cropInnerRect.asStateFlow()
 
     // --- Проксируем StateFlow для UI без изменения публичного API ---
     val viewportState = viewportController.viewportState
@@ -119,13 +149,11 @@ internal class BoardViewModel(
     val selectedStrokeIds = strokeController.selectedStrokeIds
     val selectionBounds = strokeController.selectionBounds
     val quadtree = strokeController.quadtree
-    val canUndo = strokeController.canUndo
     val hasClipboardContent = strokeController.hasClipboardContent
 
     val images = imageController.images
     val selectedImageId = imageController.selectedImageId
     val hasSelectedImage = imageController.hasSelectedImage
-
     val isSelectedImagePinned = imageController.isSelectedImagePinned
 
     val activeTool = toolController.activeTool
@@ -134,8 +162,6 @@ internal class BoardViewModel(
     val selectedPresetIndex = toolController.selectedPresetIndex
 
     // --- Жизненный цикл и сохранение доски ---
-    // Повторное открытие уже загруженной доски — no-op: setInitial* сбросил бы
-    // undo-стек и выделение, хотя пользователь просто вернулся на тот же boardId.
     fun openBoard(boardId: Long) {
         if (currentBoardId == boardId && !_isBoardLoadInProgress.value) return
         viewModelScope.launch(dispatcher) {
@@ -143,10 +169,6 @@ internal class BoardViewModel(
             val doc = repository.loadBoard(boardId)
             if (doc != null) {
                 currentBoardId = boardId
-                // Сидим генератор id после загрузки: в файле уже лежат id штрихов
-                // и картинок, и новые обязаны идти после них. Делаем это ДО setInitial*,
-                // чтобы ни один новый объект не успел получить занятый id.
-                // seedAtLeast монотонен, поэтому повторное открытие доски безопасно.
                 idGenerator.seedAtLeast(
                     maxOf(
                         doc.strokes.maxOfOrNull { it.id } ?: 0L,
@@ -156,10 +178,76 @@ internal class BoardViewModel(
                 strokeController.setInitialStrokes(doc.strokes)
                 imageController.setInitialImages(doc.images)
                 viewportController.setViewport(doc.viewport)
+                toolController.setInitialSettings(doc.settings)
+                clearHistory()
                 hasUnsavedChanges = false
             }
             _isBoardLoadInProgress.value = false
         }
+    }
+
+    private fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        _canUndo.value = false
+        _canRedo.value = false
+    }
+
+    // ── История ──
+    private fun recordHistory() {
+        val snapshot = BoardSnapshot(
+            strokes = strokeController.strokes.value,
+            images = imageController.images.value,
+            selectedStrokeIds = strokeController.selectedStrokeIds.value
+        )
+        if (undoStack.size >= MAX_HISTORY) {
+            undoStack.removeFirst()
+        }
+        undoStack.addLast(snapshot)
+        redoStack.clear()
+        _canUndo.value = true
+        _canRedo.value = false
+    }
+
+    private fun currentSnapshot() = BoardSnapshot(
+        strokes = strokeController.strokes.value,
+        images = imageController.images.value,
+        selectedStrokeIds = strokeController.selectedStrokeIds.value
+    )
+
+    private fun applySnapshot(snapshot: BoardSnapshot) {
+        strokeController.restoreStrokes(snapshot.strokes)
+        strokeController.restoreSelection(snapshot.selectedStrokeIds)
+        imageController.restoreImages(snapshot.images)
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.addLast(currentSnapshot())
+        val previous = undoStack.removeLast()
+        applySnapshot(previous)
+        _canUndo.value = undoStack.isNotEmpty()
+        _canRedo.value = true
+        scheduleAutoSave(regenerateThumbnail = true)
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.addLast(currentSnapshot())
+        val next = redoStack.removeLast()
+        applySnapshot(next)
+        _canUndo.value = true
+        _canRedo.value = redoStack.isNotEmpty()
+        scheduleAutoSave(regenerateThumbnail = true)
+    }
+
+    // Лассо-выделение — undoable действие (2.2): undo возвращает предыдущее выделение,
+    // redo — повторяет новое.
+    fun commitLassoSelection(ids: Set<Long>) {
+        val current = strokeController.selectedStrokeIds.value
+        if (current == ids) return
+        recordHistory()
+        strokeController.selectStrokes(ids)
     }
 
     // Снапшоты снимает persist() в момент записи; flush лишь гарантирует, что
@@ -169,26 +257,16 @@ internal class BoardViewModel(
             onFinished?.invoke()
             return
         }
-        // Повторный back: сохранять второй раз не нужно — первый flush уже
-        // пишет в NonCancellable и допишет сам. Навигацию завершаем сразу,
-        // чтобы повторный back не висел в ожидании генерации миниатюры.
         if (isExiting) {
             onFinished?.invoke()
             return
         }
         isExiting = true
 
-        // Отменяем отложенный автосейв: иначе после flush сработает ещё одна запись
-        // той же доски, и порядок «кто последний» станет неопределённым.
-        // Отмена безопасна: если автосейв уже пишет, его тело в NonCancellable,
-        // а общий saveMutex не даст записям наложиться.
         saveTimerJob?.cancel()
 
         viewModelScope.launch(dispatcher) {
-            // NonCancellable: отмена scope (onCleared) не должна оборвать запись на середине —
-            // файл и строка Room пишутся без общей транзакции, и половина хуже отсутствия.
             withContext(NonCancellable) {
-                // saveMutex: flush не должен наложиться на идущий автосейв.
                 saveMutex.withLock {
                     persist(boardId = boardId, regenerateThumbnail = true)
                 }
@@ -198,12 +276,12 @@ internal class BoardViewModel(
     }
 
     // Единственная точка записи доски. Снимки снимаются здесь, поэтому вызывающий
-    // может менять состояние параллельно. Вызывается под saveMutex: две записи
-    // не должны накладываться на один файл.
+    // может менять состояние параллельно. Вызывается под saveMutex.
     private suspend fun persist(boardId: Long, regenerateThumbnail: Boolean) {
         val strokesSnapshot = strokes.value
         val imagesSnapshot = images.value
         val viewportSnapshot = viewportState.value
+        val settingsSnapshot = toolController.currentSettings()
         val thumbPath = if (regenerateThumbnail) {
             thumbnailGenerator.generateAndSave(
                 boardId = boardId,
@@ -218,31 +296,31 @@ internal class BoardViewModel(
             strokes = strokesSnapshot,
             images = imagesSnapshot,
             viewport = viewportSnapshot,
-            thumbnailPath = thumbPath
+            thumbnailPath = thumbPath,
+            settings = settingsSnapshot
         )
+        // Файлы удалённых картинок стираем только когда они больше не нужны истории.
+        imageController.cleanupRemovedFiles(boardId, protectedImageFileNames(imagesSnapshot))
         hasUnsavedChanges = false
     }
 
-    // Дебаунс 1.5 с: таймер перезапускается на каждое изменение. Миниатюра — только
-    // при контентных правках: пан/зум меняют лишь viewport и её не требуют.
-    //
-    // Запись обёрнута в NonCancellable и сериализована мьютексом. Причина: пан/зум
-    // вызывает scheduleAutoSave на каждое движение пальца, то есть таймер отменяется
-    // десятки раз в секунду. Без NonCancellable cancel() мог попасть В СЕРЕДИНУ записи
-    // (файл уже записан, строка Room ещё нет) — и повторить ту рассинхронизацию,
-    // от которой защищает порядок вызовов в BoardRepositoryImpl.
+    private fun protectedImageFileNames(currentImages: List<BoardImage>): Set<String> {
+        val protected = HashSet<String>()
+        currentImages.forEach { protected.add(it.fileName) }
+        undoStack.forEach { snapshot -> snapshot.images.forEach { protected.add(it.fileName) } }
+        redoStack.forEach { snapshot -> snapshot.images.forEach { protected.add(it.fileName) } }
+        return protected
+    }
+
     private fun scheduleAutoSave(regenerateThumbnail: Boolean) {
         val boardId = currentBoardId ?: return
         hasUnsavedChanges = true
-        // Запрос на миниатюру не должен теряться при схлопывании нескольких правок.
         pendingThumbnailRequest = pendingThumbnailRequest || regenerateThumbnail
         saveTimerJob?.cancel()
         saveTimerJob = viewModelScope.launch(dispatcher) {
             delay(AUTO_SAVE_DEBOUNCE)
             val wantThumbnail = pendingThumbnailRequest
             pendingThumbnailRequest = false
-            // NonCancellable: отмена таймера не должна оборвать уже начатую запись.
-            // Mutex: две записи не должны накладываться на один файл.
             withContext(NonCancellable) {
                 saveMutex.withLock {
                     persist(boardId = boardId, regenerateThumbnail = wantThumbnail)
@@ -262,20 +340,11 @@ internal class BoardViewModel(
         viewportController.onTransform(panX, panY, zoom, centroidX, centroidY)
 
     fun toggleZoomLock() = viewportController.toggleZoomLock()
-    fun resetViewport() = viewportController.resetViewport()
+    fun fitViewport() = viewportController.fitToCurrentCenter()
 
-    /**
-     * Выдаёт id для штриха, который сейчас рисуется на холсте.
-     *
-     * Холст создаёт штрих в момент коммита (см. InfiniteCanvasView.nextStrokeId),
-     * поэтому id обязан приходить отсюда: только ViewModel знает генератор,
-     * засиженный под текущую доску.
-     */
     fun nextStrokeId(): Long = idGenerator.next()
 
     fun createTempCameraFile(): File = imageController.createTempCameraFile()
-    // boardId может прийти раньше openBoard (камера/галерея на старте), поэтому
-    // запоминаем его — иначе автосейв не узнает текущую доску.
     fun insertImageFromUri(boardId: Long, uri: Uri) {
         if (boardId > 0L && currentBoardId == null) currentBoardId = boardId
         imageController.insertImageFromUri(boardId, uri)
@@ -285,10 +354,7 @@ internal class BoardViewModel(
     fun updateImageBounds(imageId: Long, newBounds: WorldBounds) =
         imageController.updateImageBounds(imageId, newBounds)
 
-    fun deleteSelectedImage() {
-        val boardId = currentBoardId ?: return
-        imageController.deleteSelectedImage(boardId)
-    }
+    fun deleteSelectedImage() = imageController.deleteSelectedImage()
     fun togglePinSelectedImage() = imageController.togglePinSelectedImage()
 
     fun selectBrushType(type: BrushType) = toolController.selectBrushType(type)
@@ -301,7 +367,7 @@ internal class BoardViewModel(
 
     fun pinCurrentColor(colorArgb: Int) = toolController.pinCurrentColor(colorArgb)
     fun removePresetColor(index: Int) = toolController.removePresetColor(index)
-    fun setSnappedBrushSize(rawSize: Float, step: Float = 2f) =
+    fun setSnappedBrushSize(rawSize: Float, step: Float = 4f) =
         toolController.setSnappedBrushSize(rawSize, step)
 
     fun selectStrokes(ids: Set<Long>) = strokeController.selectStrokes(ids)
@@ -311,21 +377,71 @@ internal class BoardViewModel(
     fun pasteClipboardStrokes() = strokeController.pasteClipboardStrokes()
     fun onStrokeCommitted(stroke: Stroke) = strokeController.onStrokeCommitted(stroke)
     fun eraseStrokesByIds(idsToRemove: Set<Long>) = strokeController.eraseStrokesByIds(idsToRemove)
-    fun undo() = strokeController.undo()
+    fun beginEraseSession() = strokeController.beginEraseSession()
+    fun endEraseSession() = strokeController.endEraseSession()
 
     fun clearSelection() {
         strokeController.clearSelection()
         imageController.clearSelection()
     }
 
+    // ── Crop ──
+    fun enterCropMode() {
+        val selected = imageController.selectedImageId.value ?: return
+        _cropMode.value = true
+        _cropImageId.value = selected
+        _cropInnerRect.value = CropRect.FULL
+    }
+
+    fun updateCropRect(inner: CropRect) {
+        _cropInnerRect.value = inner
+    }
+
+    fun exitCropMode(apply: Boolean) {
+        val imageId = _cropImageId.value
+        if (apply && imageId != null) {
+            val image = imageController.images.value.firstOrNull { it.id == imageId }
+            val inner = _cropInnerRect.value
+            if (image != null) {
+                val newCropRect = image.cropRect.composed(inner)
+                val newBounds = cropBoundsFor(image, inner)
+                imageController.applyCrop(imageId, newCropRect, newBounds)
+            }
+        }
+        _cropMode.value = false
+        _cropImageId.value = null
+        _cropInnerRect.value = CropRect.FULL
+    }
+
+    private fun cropBoundsFor(image: BoardImage, inner: CropRect): WorldBounds {
+        val vp = viewportController.viewportState.value
+        val sb = if (image.isPinned) {
+            image.bounds
+        } else {
+            WorldBounds(
+                minX = vp.worldToScreenX(image.bounds.minX).toDouble(),
+                minY = vp.worldToScreenY(image.bounds.minY).toDouble(),
+                maxX = vp.worldToScreenX(image.bounds.maxX).toDouble(),
+                maxY = vp.worldToScreenY(image.bounds.maxY).toDouble()
+            )
+        }
+        val minX = sb.minX + inner.minU.toDouble() * sb.width
+        val minY = sb.minY + inner.minV.toDouble() * sb.height
+        val maxX = sb.minX + inner.maxU.toDouble() * sb.width
+        val maxY = sb.minY + inner.maxV.toDouble() * sb.height
+        return if (image.isPinned) {
+            WorldBounds(minX, minY, maxX, maxY)
+        } else {
+            WorldBounds(
+                minX = vp.screenToWorldX(minX.toFloat()),
+                minY = vp.screenToWorldY(minY.toFloat()),
+                maxX = vp.screenToWorldX(maxX.toFloat()),
+                maxY = vp.screenToWorldY(maxY.toFloat())
+            )
+        }
+    }
+
     @SuppressLint("EmptySuperCall")
-    // Финальное сохранение при уничтожении ViewModel.
-    //
-    // Раньше здесь вызывался flushSaveAndThumbnail(), но он запускался в viewModelScope,
-    // а тот отменяется ДО onCleared — ветка была мёртвой и создавала ложное чувство
-    // защиты. Теперь запись идёт в scope приложения (переживает ViewModel).
-    // Условия пропуска: сохранённого доски нет, изменений нет, либо выход уже
-    // начат через handleExit (тогда flush выполняется/выполнился отдельно).
     override fun onCleared() {
         super.onCleared()
         val boardId = currentBoardId
@@ -335,5 +451,9 @@ internal class BoardViewModel(
                 persist(boardId = boardId, regenerateThumbnail = true)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_HISTORY = 40
     }
 }

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -34,8 +36,8 @@ import com.infinitecanvas.feature.board.R
 import kotlin.math.roundToInt
 
 @Composable
-// Состав кнопок зависит от выделения; штрихи и картинка взаимоисключающие
-// (контроллеры сбрасывают чужое выделение), поэтому блоки не дублируются.
+// Состав кнопок зависит от выделения и crop-режима. Кнопка «снять выделение» (крестик)
+// удалена по требованию 3.2 — выделение снимается касанием пустого места на холсте.
 internal fun BoardBottomHud(
     zoom: Double,
     isZoomLocked: Boolean,
@@ -43,6 +45,7 @@ internal fun BoardBottomHud(
     hasSelectedImage: Boolean,
     hasClipboardContent: Boolean,
     isSelectedImagePinned: Boolean,
+    cropMode: Boolean,
     onTogglePinSelectedImage: () -> Unit,
     onToggleZoomLock: () -> Unit,
     onResetZoom: () -> Unit,
@@ -50,7 +53,9 @@ internal fun BoardBottomHud(
     onPasteClipboard: () -> Unit,
     onDeleteSelected: () -> Unit,
     onDeleteSelectedImage: () -> Unit,
-    onClearSelection: () -> Unit,
+    onEnterCropMode: () -> Unit,
+    onApplyCrop: () -> Unit,
+    onCancelCrop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -64,90 +69,106 @@ internal fun BoardBottomHud(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (selectedCount > 0) {
+            if (cropMode) {
+                // Подтвердить обрезку.
                 IconButton(
-                    onClick = onCopySelected,
+                    onClick = onApplyCrop,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = stringResource(R.string.action_copy_selected),
+                        imageVector = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.action_apply_crop),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-
+                // Отменить обрезку.
                 IconButton(
-                    onClick = onDeleteSelected,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.action_delete_selected),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                IconButton(
-                    onClick = onClearSelection,
+                    onClick = onCancelCrop,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.action_clear_selection)
+                        contentDescription = stringResource(R.string.action_cancel_crop)
                     )
+                }
+            } else {
+                if (selectedCount > 0) {
+                    IconButton(
+                        onClick = onCopySelected,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = stringResource(R.string.action_copy_selected),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDeleteSelected,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.action_delete_selected),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                if (hasSelectedImage) {
+                    IconButton(
+                        onClick = onTogglePinSelectedImage,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSelectedImagePinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = stringResource(
+                                if (isSelectedImagePinned) R.string.action_unpin_image else R.string.action_pin_image
+                            ),
+                            tint = if (isSelectedImagePinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDeleteSelectedImage,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.action_delete_image),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    // Вход в режим обрезки (3.1).
+                    IconButton(
+                        onClick = onEnterCropMode,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Crop,
+                            contentDescription = stringResource(R.string.action_crop_image),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                if (hasClipboardContent) {
+                    IconButton(
+                        onClick = onPasteClipboard,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentPaste,
+                            contentDescription = stringResource(R.string.action_paste_clipboard),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
-            if (hasSelectedImage) {
-                IconButton(
-                    onClick = onTogglePinSelectedImage,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isSelectedImagePinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = stringResource(
-                            if (isSelectedImagePinned) R.string.action_unpin_image else R.string.action_pin_image
-                        ),
-                        tint = if (isSelectedImagePinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                IconButton(
-                    onClick = onDeleteSelectedImage,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.action_delete_image),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                IconButton(
-                    onClick = onClearSelection,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.action_clear_selection)
-                    )
-                }
-            }
-
-            if (hasClipboardContent) {
-                IconButton(
-                    onClick = onPasteClipboard,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentPaste,
-                        contentDescription = stringResource(R.string.action_paste_clipboard),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            if (selectedCount > 0 || hasSelectedImage || hasClipboardContent) {
+            if (cropMode || selectedCount > 0 || hasSelectedImage || hasClipboardContent) {
                 HorizontalDivider(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
@@ -163,8 +184,7 @@ internal fun BoardBottomHud(
             val zoomPercent = (zoom * 100).roundToInt()
 
             IconButton(
-                // Lock отключает только масштаб: pan продолжает применяться, поэтому доска
-                // остаётся подвижной при заблокированном зуме.
+                // Lock отключает только масштаб: pan продолжает применяться.
                 onClick = onToggleZoomLock,
                 modifier = Modifier.size(36.dp)
             ) {

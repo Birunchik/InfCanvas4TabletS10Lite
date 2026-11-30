@@ -71,8 +71,17 @@ internal class BoardViewportController(
         _isZoomLocked.update { !it }
     }
 
-    fun resetViewport() {
-        _viewportState.value = ViewportState()
+    // Кнопка зума сбрасывает масштаб к 100 %, но НЕ к координатам (0,0): центр текущего
+    // вида остаётся под центром экрана, то есть камера «приближается к месту, где сейчас».
+    fun fitToCurrentCenter() {
+        val state = _viewportState.value
+        val centerWorldX = state.screenToWorldX(canvasWidthPx * 0.5f)
+        val centerWorldY = state.screenToWorldY(canvasHeightPx * 0.5f)
+        _viewportState.value = ViewportState(
+            offsetX = canvasWidthPx * 0.5 - centerWorldX,
+            offsetY = canvasHeightPx * 0.5 - centerWorldY,
+            scale = 1.0
+        )
         onViewportChanged()
     }
 }

@@ -29,6 +29,9 @@ internal fun CanvasLayer(
     // Добавляем подписки для новых параметров
     val selectionBounds by viewModel.selectionBounds.collectAsState()
     val quadtree by viewModel.quadtree.collectAsState()
+    val cropMode by viewModel.cropMode.collectAsState()
+    val cropImageId by viewModel.cropImageId.collectAsState()
+    val cropInnerRect by viewModel.cropInnerRect.collectAsState()
 
     // Bitmap — тяжёлый и не immutable объект, его нельзя класть в StateFlow, поэтому
     // кэш лишь инкрементит тик: Canvas перерисуется, когда картинка догрузится.
@@ -57,6 +60,9 @@ internal fun CanvasLayer(
         selectedStrokeIds = selectedStrokeIds,
         selectionBounds = selectionBounds,
         quadtree = quadtree,
+        cropMode = cropMode,
+        cropImageId = cropImageId,
+        cropInnerRect = cropInnerRect,
         // Палец не рисует: одиночный touch уходит в pan/zoom (если не попал в картинку),
         // иначе ладонь оставляла бы штрихи при работе пером.
         allowFingerDrawing = false,
@@ -65,9 +71,13 @@ internal fun CanvasLayer(
         onStrokeCommitted = viewModel::onStrokeCommitted,
         onEraseStrokes = viewModel::eraseStrokesByIds,
         onStrokesSelected = viewModel::selectStrokes,
+        onLassoSelectionCommitted = viewModel::commitLassoSelection,
         onMoveSelectedStrokes = viewModel::moveSelectedStrokes,
         onImageSelected = viewModel::selectImage,
         onUpdateImageBounds = viewModel::updateImageBounds,
+        onCropRectChanged = viewModel::updateCropRect,
+        onEraseSessionBegin = viewModel::beginEraseSession,
+        onEraseSessionEnd = viewModel::endEraseSession,
         onTransform = viewModel::onTransform
     )
 }

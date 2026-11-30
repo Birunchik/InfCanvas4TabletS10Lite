@@ -3,6 +3,7 @@ package com.infinitecanvas.board.presentation.screen.board.viewControllers
 import android.net.Uri
 import android.util.Log
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
@@ -27,7 +28,8 @@ internal class BoardImageController(
     private val idGenerator: IdGenerator,
     private val viewportController: BoardViewportController,
     private val onContentChanged: () -> Unit,
-    private val onSelectionActivated: () -> Unit
+    private val onSelectionActivated: () -> Unit,
+    private val onBeforeMutation: () -> Unit
 ) {
     private val _images = MutableStateFlow<List<BoardImage>>(emptyList())
     val images: StateFlow<List<BoardImage>> = _images.asStateFlow()
@@ -46,15 +48,26 @@ internal class BoardImageController(
         selId != null && list.firstOrNull { it.id == selId }?.isPinned == true
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
+    // Файлы, убранные из модели удалением картинки, но ещё не стёртые с диска:
+    // физическое удаление откладывается, пока картинка может вернуться через undo/redo.
+    private val removedFileNames = mutableSetOf<String>()
+
     // Клампим сразу после загрузки: pinned-bounds сохранены под прежний размер экрана
     // и после поворота/смены устройства могут оказаться за пределами viewport.
     fun setInitialImages(images: List<BoardImage>) {
         _images.value = images
         _selectedImageId.value = null
+        removedFileNames.clear()
         clampPinnedImagesToViewport(
             viewportController.canvasWidthPx,
             viewportController.canvasHeightPx
         )
+    }
+
+    /** Восстанавливает список картинок из снапшота истории (undo/redo). */
+    fun restoreImages(images: List<BoardImage>) {
+        _images.value = images
+        _selectedImageId.value = null
     }
 
     // Сначала вписываем размер в allowedW/H, затем прижимаем только minX/minY к
@@ -65,8 +78,6 @@ internal class BoardImageController(
         val maxH = heightPx.toDouble()
         val margin = 16.0
 
-        // changed защищает от лишнего onContentChanged на каждом layout-проходе: иначе
-        // поворот экрана помечал бы доску изменённой и запускал автосейв без правок.
         var changed = false
         _images.update { list ->
             list.map { img ->
@@ -198,23 +209,39 @@ internal class BoardImageController(
         onContentChanged()
     }
 
-    // boardId guard симметричен insertImageFromUri: без него прямой вызов
-    // deleteSelectedImage(0) удалил бы файл по пути board0/<fileName>,
-    // а картинку из _images убрал бы — «удалили, но не то». Инвариант
-    // «контроллер валиден только с положительным boardId» держим здесь,
-    // а не только в BoardViewModel.
-    // Сначала убираем из StateFlow и снимаем выделение, файл удаляем асинхронно:
-    // UI не ждёт IO, а fileName взят из target до удаления.
-    fun deleteSelectedImage(boardId: Long) {
-        if (boardId <= 0L) return
+    /**
+     * Применяет результат неразрушающей обрезки: [newCropRect] — нормализованный
+     * (0..1) прямоугольник исходного битмапа, [newBounds] — новые bounds картинки
+     * (совпадают с прямоугольником обрезки на экране).
+     */
+    fun applyCrop(imageId: Long, newCropRect: CropRect, newBounds: WorldBounds) {
+        _images.update { list ->
+            list.map { img -> if (img.id == imageId) img.cropped(newCropRect).resized(newBounds) else img }
+        }
+        onContentChanged()
+    }
+
+    // Удаление картинки (2.3): убираем из модели, но файл стираем не сразу — undo
+    // должен вернуть картинку, а для этого файл обязан остаться на диске. Физическое
+    // удаление отложено до cleanupRemovedFiles (когда картинка больше не нужна истории).
+    fun deleteSelectedImage() {
         val targetId = _selectedImageId.value ?: return
         val target = _images.value.firstOrNull { it.id == targetId } ?: return
 
+        onBeforeMutation()
         _images.update { list -> list.filterNot { it.id == targetId } }
+        removedFileNames += target.fileName
         _selectedImageId.value = null
-        scope.launch {
-            imageStore.delete(boardId, target.fileName)
-        }
         onContentChanged()
+    }
+
+    /** Удаляет с диска файлы, которые больше не нужны ни текущей модели, ни истории. */
+    suspend fun cleanupRemovedFiles(boardId: Long, protectedFileNames: Set<String>) {
+        if (boardId <= 0L) return
+        val toDelete = removedFileNames.filter { it !in protectedFileNames }
+        for (name in toDelete) {
+            imageStore.delete(boardId, name)
+        }
+        removedFileNames.removeAll(toDelete.toSet())
     }
 }

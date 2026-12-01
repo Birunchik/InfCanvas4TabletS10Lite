@@ -31,6 +31,7 @@ import com.infinitecanvas.board.presentation.screen.home.dialog.CreateFolderDial
 import com.infinitecanvas.board.presentation.screen.home.dialog.DeleteConfirmationDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.MoveToFolderDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.SearchDialog
+import com.infinitecanvas.board.presentation.screen.home.dialog.SettingsDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.TextInputDialog
 import com.infinitecanvas.board.presentation.screen.home.sidebar.FolderSidebarContent
 import kotlinx.coroutines.launch
@@ -41,6 +42,7 @@ internal fun HomeScreen(
     onOpenBoard: (Long) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -61,6 +63,7 @@ internal fun HomeScreen(
 
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
     var showSearchDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     val folderNamesById = remember(state.folders) {
         state.folders.associate { it.id to it.name }
@@ -96,7 +99,7 @@ internal fun HomeScreen(
                     onOpenDrawer = null,
                     onRequestSearch = { showSearchDialog = true },
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    onRequestSettings = { /* настройки: плейсхолдер, см. TODO в описании */ },
+                    onRequestSettings = { showSettingsDialog = true },
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
                     onToggleBoardSelection = viewModel::toggleBoardSelection,
@@ -143,7 +146,7 @@ internal fun HomeScreen(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onRequestSearch = { showSearchDialog = true },
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    onRequestSettings = { /* настройки: плейсхолдер */ },
+                    onRequestSettings = { showSettingsDialog = true },
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
                     onToggleBoardSelection = viewModel::toggleBoardSelection,
@@ -166,6 +169,16 @@ internal fun HomeScreen(
             initialQuery = state.searchQuery,
             onDismiss = { showSearchDialog = false },
             onQueryChange = viewModel::updateSearchQuery
+        )
+    }
+
+    if (showSettingsDialog) {
+        SettingsDialog(
+            scribbleEraseEnabled = settings.scribbleEraseEnabled,
+            airSelectDeleteEnabled = settings.airSelectDeleteEnabled,
+            onScribbleEraseChange = viewModel::setScribbleEraseEnabled,
+            onAirSelectDeleteChange = viewModel::setAirSelectDeleteEnabled,
+            onDismiss = { showSettingsDialog = false }
         )
     }
 

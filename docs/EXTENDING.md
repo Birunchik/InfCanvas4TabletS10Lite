@@ -43,6 +43,7 @@
 **Не забыть:**
 - Дорожка `Stroke.create → bounds → кэш геометрии`: кэш валидируется по `bounds`, поэтому новый тип влияет на отступы — добавление типа меняет визуальные границы выделения существующих досок.
 - Константы ширины продублированы в `Stroke.kt` и `Quadtree.kt` — при добавлении вынеси их в одно место.
+- Скос выделителя — `BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG = 60°` (горизонтальный штрих шире вертикального), радиус ластика — `CanvasGestures.eraserScreenRadiusPx` (`baseSize × 2`, min 8). Меняешь — обнови `CalculateWidthForBrushTest`/`EraseAtScreenPositionTest`.
 
 **Проверка:** нарисовать → сохранить → перезапустить приложение → открыть доску (проверяет формат) → ластик → лассо → undo → превью на Home.
 
@@ -53,10 +54,14 @@
 1. `../core/domain` — добавить значение.
 2. `presentation/canvas/CanvasGestureHandler.kt` — `detectCanvasGestures`: **место в приоритетах** (выше рисования, но ниже выделения/фото, если новый инструмент не должен их перебивать) + отдельный `handleXxx` по образцу `handleLassoGesture`.
 3. `presentation/canvas/gestures/CanvasGestures.kt` — низкоуровневые хелперы (накопление точек, hit-test).
-4. `presentation/screen/board/viewConrollers/BoardToolController.kt` — `selectXxx()` (и снятие выделения через `onClearSelectionRequested`).
+4. `presentation/screen/board/viewControllers/BoardToolController.kt` — `selectXxx()` (и снятие выделения через `onClearSelectionRequested`).
 5. HUD: `huds/BoardTopBar.kt` или `huds/BoardBottomHud.kt` — чип/кнопка.
 6. Отрисовка: новый файл в `presentation/canvas/renderer/` + вызов в `InfiniteCanvasView` **в правильном слое** (что под штрихами, что поверх).
 7. Буферы состояния кадра — в `renderer/CanvasRenderState.kt` (иначе аллокации в draw).
+
+**Hover-фичи** (без касания: воздушное удаление, превью курсора) — в
+`gestures/StylusButtonManager.observeHover()`; состояние курсора (экранная позиция) выставляется
+из него, а рисуется в `renderer/OverlayRenderer.kt`. Флаги таких фич — из `AppSettings`.
 
 **Не забыть:** инструмент не должен перехватывать жесты, когда активен другой; жест нельзя начинать с чтения `State` из композиции — только через лямбды-провайдеры (`activeTool()`, `viewportState()`), как в существующих handler'ах.
 
@@ -73,9 +78,9 @@
 5. **Отрисовка** — `presentation/canvas/renderer/`: отдельный слой; порядок — в `InfiniteCanvasView` (под штрихами / над штрихами / поверх мира).
 6. **Хит-тест и жесты** — `presentation/canvas/gestures/ImageGestureHandler.kt` как образец (углы, тело, приоритет в `detectCanvasGestures`).
 7. **Выделение** — взаимоисключение через `onSelectionActivated` (сейчас: штрихи ↔ картинки).
-8. **Undo** — сейчас стек только для штрихов (см. §5).
+8. **Undo** — единая история в `BoardViewModel` (`BoardSnapshot` = штрихи + картинки + выделение, см. §5); новый тип надо учесть в `applySnapshot`.
 9. **Превью** — `../core/data`.
-10. **Массштаб** — размер файла: полнохолстовый payload переписывается каждые 1.5 с; для тяжёлых объектов продумай отдельный файл или журнал.
+10. **Масштаб** — размер файла: полнохолстовый payload переписывается каждые 1.5 с; для тяжёлых объектов продумай отдельный файл или журнал.
 
 **Не забыть:** абсолютные пути не хранить в модели (только имя файла); при удалении объекта удаление файла-ассета должно идти **после** сохранения ссылки, иначе останется битая ссылка.
 
@@ -83,10 +88,11 @@
 
 ## 4. Формат хранения
 
-- Формат единый: читается только текущая `FORMAT_VERSION`, обратная совместимость удалена (проект — один пользователь). Файл с другим номером версии читается как пустая доска.
+- Формат единый: читается только текущая `FORMAT_VERSION` (`= 2`), обратная совместимость удалена (проект — один пользователь). Файл с другим номером версии читается как пустая доска.
+  Порядок: `magic, version, viewport, strokes, images, settings`; у картинки есть `cropRect` (неразрушающая обрезка), у `settings` — палитра (до 10) и размер кисти.
 - `BrushType` пишется стабильным кодом (`CODE_BALLPOINT = 0`, `CODE_HIGHLIGHTER = 3`): порядок enum'а не важен, коды менять нельзя.
 - Замена файла: `tmp → fsync → ATOMIC_MOVE` (сейчас `delete()` + `renameTo()` без проверки — окно потери).
-- Валидация: `strokeCount`/`pointCount`/`imageCount` клампируются сверху, иначе `ArrayList(capacity)` от мусора даёт OOM.
+- Валидация: `strokeCount`/`pointCount`/`imageCount`/`paletteCount` клампируются сверху, иначе `ArrayList(capacity)` от мусора даёт OOM.
 - Ошибка чтения не должна превращаться в пустой холст: пустой `payload` → следующий автосейв затрёт доску.
 - Тест: round-trip текущей раскладки (записать → прочитать) + проверка, что неверный MAGIC/версия дают пустую доску.
 - **Room (метаданные)** — `AppDatabase` `version = 2`, `exportSchema = true`, json-схемы в
@@ -98,31 +104,52 @@
 
 ---
 
-## 5. Undo/redo
+## 5. Undo/redo и настройки
 
-Сейчас: `BoardStrokeController.undoStack` — до 40 снапшотов `PersistentList<Stroke>`; `undo()` пересобирает quadtree целиком и сбрасывает выделение. Картинки в историю **не входят** — удаление фото необратимо.
+**Undo/redo — единая история в `BoardViewModel`.** `undoStack`/`redoStack` хранят
+`BoardSnapshot(strokes: PersistentList<Stroke>, images: List<BoardImage>, selectedStrokeIds: Set<Long>)`
+(до 40 записей, снапшоты — ссылки, а не копии). Контроллеры перед любой undoable-мутацией зовут
+`onBeforeMutation()` → `recordHistory()`; `undo()`/`redo()` восстанавливают всё через `applySnapshot`
+(пересборка quadtree, bounds-индекса, выделения). Штрихи, удаление картинки и выделение лассо — undoable;
+добавление/перемещение/ресайз/пин/обрезка картинок — нет. Удалённый файл картинки стирается отложенно
+(`BoardImageController.removedFileNames` → `cleanupRemovedFiles` при сохранении), чтобы undo мог её вернуть.
 
 Как расширять:
-- Ввести `sealed interface CanvasEdit { AddStroke, EraseStrokes(ids), MoveStrokes(ids, dx, dy), AddImage, TransformImage, DeleteImage, … }` и применять/откатывать по одному месту.
-- Один жест = одна запись: ластик сейчас делает снапшот на каждое событие пера (история выедается за один проход), перетаскивание — уже по завершении жеста.
-- При снапшоте всего документа следи за памятью: 40 полных копий при 10k штрихов — это гигабайты; лучше диффы.
+- Новая undoable-мутация — вызвать `onBeforeMutation()` до изменения и учесть её в `BoardSnapshot`/`applySnapshot`.
+- Один жест = одна запись: ластик группируется `beginEraseSession`/`endEraseSession`, перетаскивание пишется по завершении.
+- Отдельные стеки в контроллерах не заводить.
 
-**Файлы:** `BoardStrokeController.kt`, `BoardImageController.kt`, `BoardViewModel.kt` (единая точка `undo()`), кнопки — `huds/BoardTopBar.kt` / `huds/BoardBottomHud.kt`.
+**Настройки — два разных механизма:**
+- `BoardSettings` — **на доску** (палитра до 10 цветов, размер кисти 4..32): хранится в файле доски
+  (`BoardDocument.settings`), правит `BoardToolController`, сохраняется автосейвом.
+- `AppSettings` — **глобально** (`scribbleEraseEnabled`, `airSelectDeleteEnabled`): SharedPreferences через
+  порт `AppSettingsStore` (`AppSettingsStoreImpl` в `:core:data`). UI — диалог настроек на Home
+  (`SettingsDialog`); `HomeViewModel`/`BoardViewModel` получают store через конструктор, тесты —
+  `FakeAppSettingsStore` из `:core:testing`.
+
+**Файлы:** `BoardViewModel.kt` (история, настройки, кроп), `BoardStrokeController.kt`
+(scribble-erase + группировка ластика), `BoardImageController.kt` (удаление/кроп),
+`../core/data` `AppSettingsStoreImpl.kt`, `presentation/screen/home/dialog/SettingsDialog.kt`,
+кнопки — `huds/BoardTopBar.kt` / `huds/BoardBottomHud.kt`.
 
 ---
 
 ## 6. Сохранение и жизненный цикл
 
 Точки сейчас:
-- `BoardViewModel.scheduleAutoSave()` — debounce 1.5 с, перезапускается на каждое изменение (включая пан).
-- `flushSaveAndThumbnail()` — принудительно, из `BoardScreen.handleExit` (кнопка/Back).
-- `onCleared()` — **не работает**: `viewModelScope` отменяется до вызова `onCleared`, корутина не стартует.
+- `BoardViewModel.persist()` — **единственная точка записи** (снимает снапшоты штрихов/картинок/viewport/settings,
+  пишет файл и Room, затем `cleanupRemovedFiles` для удалённых картинок); вызывается под `saveMutex`.
+- `scheduleAutoSave()` — debounce 1.5 с, перезапускается на каждое изменение (включая пан; `regenerateThumbnail`
+  только для контентных правок).
+- `flushSaveAndThumbnail()` — принудительно, из `BoardScreen.handleExit` (кнопка/Back), идёт в `NonCancellable`.
+- `onCleared()` — запись идёт в `applicationScope` (`SupervisorJob`), а не в отменяемый `viewModelScope`; гейт —
+  `hasUnsavedChanges && !isExiting`.
 - `ON_STOP` — нет; сворачивание приложения теряет до 1.5 с.
 
 Как правильно расширять:
-- Финальное сохранение — в собственном `application-scope` (`SupervisorJob + Dispatchers.IO`), не в `viewModelScope`.
+- Финальное сохранение — через `persist()` в собственном `application-scope`, не в `viewModelScope`.
 - `LifecycleEventObserver` на `ON_STOP` в `BoardScreen` + флаг «уже сохраняем», чтобы не было двух писателей.
-- Запись — под `Mutex` на `boardId`; уникальное имя tmp-файла; проверять результат `rename`.
+- Запись — под `Mutex`; уникальное имя tmp-файла; проверять результат `rename`.
 
 **Файлы:** `BoardViewModel.kt`, `BoardScreen.kt`, `BoardFileStorage.kt`, `BoardRepositoryImpl.kt`.
 
@@ -153,11 +180,12 @@
   `Folder.colorArgb`; при активном выделении троеточие заменяется галочкой.
 - **Превью** — `BoardPreviewCard.kt`: ключ Coil обязан включать `updatedAt`, иначе картинка не обновится.
 - **TopAppBar Home** — порядок иконок закреплён требованием: `[сортировка] [поиск] [настройки]`
-  (слева направо после заголовка). Иконка **настроек — пока плейсхолдер**: колбэк пустой,
-  функционала нет. Не переставляй иконки, не спросив владельца.
+  (слева направо после заголовка). Иконка настроек открывает `SettingsDialog` (переключатели
+  глобальных фич из `AppSettingsStore`). Не переставляй иконки, не спросив владельца.
 - **Диалоги** — `feature/home/.../dialog/HomeDialogs.kt` (`CreateFolderDialog` с выбором
-  цвета, `SearchDialog`, `TextInputDialog`, `MoveToFolderDialog`, `DeleteConfirmationDialog`);
-  состояние диалогов держится в `HomeScreen`, а не в ViewModel (это осознанно).
+  цвета, `SearchDialog`, `TextInputDialog`, `MoveToFolderDialog`, `DeleteConfirmationDialog`) и
+  `SettingsDialog.kt` (глобальные переключатели); состояние диалогов держится в `HomeScreen`,
+  а не в ViewModel (это осознанно).
 
 ---
 
@@ -185,7 +213,8 @@
 
 - [ ] Переживает перезапуск приложения (формат).
 - [ ] Работает undo/redo (или осознанно не входит в историю).
-- [ ] Не конфликтует с лассо, ластиком и жестами фото.
+- [ ] Не конфликтует с лассо, ластиком, жестами фото, обрезкой и air-hover.
+- [ ] Новая глобальная фича — переключатель в `SettingsDialog` (`AppSettingsStore`), а не хардкод.
 - [ ] Обновляется превью на Home.
 - [ ] Поворот экрана / сворачивание не теряют данные.
 - [ ] 2000+ штрихов: нет просадок при рисовании, зуме 0.15×, панорамировании.
@@ -204,7 +233,11 @@
 | Слои / z-order | `zIndex` в моделях | формат | контроллеры | панель слоёв | `InfiniteCanvasView`, `StrokeLayerRenderer` |
 | Экспорт PNG/PDF | — | — | `BoardViewModel` | меню | `ThumbnailGenerator` (как основа offscreen-рендера) |
 | Синхронизация | `BoardRepository` | новый remote-источник | ViewModel | индикаторы | — |
-| Настройки | — | DataStore | новый ViewModel | экран | — |
+| Глобальная настройка / фича-флаг | `AppSettings.kt`, `AppSettingsStore` | `AppSettingsStoreImpl` (SharedPreferences) | `HomeViewModel` + `BoardViewModel` | `SettingsDialog`, switch | — |
+| Настройка на доску (палитра/кисть) | `BoardSettings.kt` | `BoardFileStorage` (settings) | `BoardToolController` | `ColorPickerSection`, слайдер размера | — |
+| Неразрушающая обрезка фото | `CropRect.kt`, `BoardImage.cropRect` | `BoardFileStorage` | `BoardViewModel` (crop state), `BoardImageController` | `BoardBottomHud` (кнопка) | `ImageLayerRenderer` (cropRect → src), `OverlayRenderer`, `ImageGestureHandler` |
+| Scribble-erase (перечёркивание) | `StrokeCrossing.kt` | — | `BoardStrokeController` | флаг в `SettingsDialog` | — |
+| Воздушное удаление (hover) | — | — | `BoardViewModel` (флаг) | флаг в `SettingsDialog`, `BoardHeaderBar` | `StylusButtonManager.observeHover`, `OverlayRenderer` (курсоры) |
 | Пин / сортировка досок | `BoardModels.kt` (`BoardSortOrder`, `sortedForDisplay`) | `BoardDao.setBoardPinned` | `HomeViewModel` | `BoardsTopBar` (меню), `BoardCardFooter` (иконка) | — |
 | Мультивыбор и пакетные действия | — | — | `HomeViewModel` (`selectionMode`, `*Selected*`) | `BoardsGridPane` (панель), `BoardPreviewCard`, `FolderSidebarItem` | — |
 | Поиск по доскам | — | `BoardDao` (FTS) | `HomeViewModel` | `HomeScreen` + `SearchDialog` | — |
@@ -219,8 +252,8 @@
 | `ordinal` в файле (исправлено: стабильные коды) | `BrushType` → `BoardFileStorage` | перестановка типа в enum'е портила бы уже сохранённые доски |
 | Пустой payload при ошибке чтения | `readBoardPayload` | автосейв затирает доску |
 | `delete()` + `renameTo()` без проверки | файловые хранилища | окно потери файла |
-| Сохранение в `onCleared` | `BoardViewModel` | scope уже отменён, сохранения нет |
-| Ссылка на файл удаляется раньше сохранения | `BoardImageController.deleteSelectedImage` | битая ссылка при краше |
+| Сохранение в `onCleared` | было в `BoardViewModel` — исправлено (`applicationScope`) | scope уже отменён, сохранения нет |
+| Ссылка на файл удаляется раньше сохранения | было в `BoardImageController.deleteSelectedImage` — исправлено (удаление файла отложено до `cleanupRemovedFiles`) | битая ссылка/невозможный undo |
 | Дублирование констант ширины | `Stroke`, `Quadtree`, `StrokeGeometryCache` | рассинхрон границ/ластика |
 | Абсолютный путь в модели/БД | `BoardSummary.thumbnailPath` | ломается при переносе/бэкапе |
 | Строки в коде | было в `BoardBottomHud`, `BoardTopBar` — исправлено | нет локализации |

@@ -12,6 +12,7 @@ import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.testing.FakeBoardRepository
 import com.infinitecanvas.board.testing.FakeBoardThumbnailer
+import com.infinitecanvas.board.testing.FakeAppSettingsStore
 import com.infinitecanvas.board.testing.FakeIdGenerator
 import com.infinitecanvas.board.testing.FakeImageStore
 import com.infinitecanvas.board.testing.MainDispatcherRule
@@ -50,7 +51,7 @@ class BoardViewModelHistoryTest {
         idGenerator = FakeIdGenerator()
         store = ViewModelStore()
         appScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.testDispatcher)
-        val factory = BoardViewModelFactory(repository, thumbnailer, imageStore, idGenerator, appScope)
+        val factory = BoardViewModelFactory(repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore())
         vm = ViewModelProvider.create(store, factory)[BoardViewModel::class.java]
     }
 

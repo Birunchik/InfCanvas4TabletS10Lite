@@ -5,10 +5,12 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.AppSettings
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
+import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
@@ -62,6 +64,7 @@ internal class BoardViewModel(
     // Scope уровня приложения: переживает ViewModel, поэтому финальная запись
     // в onCleared может реально выполниться (viewModelScope к этому моменту отменён).
     private val applicationScope: CoroutineScope,
+    private val settingsStore: AppSettingsStore,
     // Дефолт Main.immediate сохраняет прежнее поведение: viewModelScope и так
     // работает на Main. Тесты передают StandardTestDispatcher, чтобы управлять
     // delay/дебаунсом виртуальным временем.
@@ -92,6 +95,21 @@ internal class BoardViewModel(
     private val _canRedo = MutableStateFlow(false)
     val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
+    // Глобальные настройки приложения (переключаемые фичи) — читаются из store.
+    private val appSettings = MutableStateFlow(AppSettings())
+
+    // Воздушное выделение/удаление: включается только при зажатой кнопке пера.
+    val airSelectDeleteEnabled: StateFlow<Boolean> = appSettings
+        .map { it.airSelectDeleteEnabled }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    init {
+        viewModelScope.launch(dispatcher) {
+            settingsStore.settings.collect { appSettings.value = it }
+        }
+    }
+
     private val viewportController = BoardViewportController(
         onViewportChanged = { scheduleAutoSave(regenerateThumbnail = false) }
     )
@@ -106,7 +124,8 @@ internal class BoardViewModel(
         idGenerator = idGenerator,
         onContentChanged = { scheduleAutoSave(regenerateThumbnail = true) },
         onSelectionActivated = { imageController.clearSelection() },
-        onBeforeMutation = onBeforeMutation
+        onBeforeMutation = onBeforeMutation,
+        scribbleEraseEnabled = { appSettings.value.scribbleEraseEnabled }
     )
 
     private val imageController: BoardImageController = BoardImageController(
@@ -134,6 +153,10 @@ internal class BoardViewModel(
     val cropImageId: StateFlow<Long?> = _cropImageId.asStateFlow()
     private val _cropInnerRect = MutableStateFlow(CropRect.FULL)
     val cropInnerRect: StateFlow<CropRect> = _cropInnerRect.asStateFlow()
+
+    // Название доски для верхней панели (adjustment 6).
+    private val _boardTitle = MutableStateFlow("")
+    val boardTitle: StateFlow<String> = _boardTitle.asStateFlow()
 
     // --- Проксируем StateFlow для UI без изменения публичного API ---
     val viewportState = viewportController.viewportState
@@ -179,6 +202,7 @@ internal class BoardViewModel(
                 imageController.setInitialImages(doc.images)
                 viewportController.setViewport(doc.viewport)
                 toolController.setInitialSettings(doc.settings)
+                _boardTitle.value = doc.summary.title
                 clearHistory()
                 hasUnsavedChanges = false
             }

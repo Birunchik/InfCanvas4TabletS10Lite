@@ -1,9 +1,11 @@
 package com.infinitecanvas.board.presentation.screen.board.viewControllers
 
+import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.spatial.Quadtree
+import com.infinitecanvas.board.domain.spatial.StrokeCrossing
 import com.infinitecanvas.board.presentation.canvas.computeSelectionWorldBounds
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
@@ -27,7 +29,8 @@ internal class BoardStrokeController(
     private val idGenerator: IdGenerator,
     private val onContentChanged: () -> Unit,
     private val onSelectionActivated: () -> Unit,
-    private val onBeforeMutation: () -> Unit
+    private val onBeforeMutation: () -> Unit,
+    private val scribbleEraseEnabled: () -> Boolean
 ) {
     private val _strokes = MutableStateFlow<PersistentList<Stroke>>(persistentListOf())
     val strokes: StateFlow<PersistentList<Stroke>> = _strokes.asStateFlow()
@@ -127,7 +130,34 @@ internal class BoardStrokeController(
         _strokes.value = currentList.adding(stroke)
         invalidateBoundsIndex()
         _quadtree.value.insert(stroke)  // in-place, без эмита
+
+        // Scribble-erase: ручка удаляет штрихи, которые перечеркнула несколько раз.
+        // Удаление — в тот же undo-шаг, что и сам штрих (история уже записана выше).
+        if (scribbleEraseEnabled() && stroke.brush.type == BrushType.BALLPOINT) {
+            val candidates = ArrayList<Stroke>(16)
+            _quadtree.value.query(stroke.bounds, candidates)
+            val crossedIds = StrokeCrossing.findCrossedIds(stroke, candidates, minCrossings = 2)
+            removeStrokesInternal(crossedIds)
+        }
+
         onContentChanged()
+    }
+
+    private fun removeStrokesInternal(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val currentList = _strokes.value
+        val filtered = currentList.removingAll { it.id in ids }
+        if (filtered.size == currentList.size) return
+
+        _strokes.value = filtered
+        invalidateBoundsIndex()
+        ids.forEach { _quadtree.value.remove(it) }
+
+        val selected = _selectedStrokeIds.value
+        if (selected.isNotEmpty() && selected.any { it in ids }) {
+            _selectedStrokeIds.value = selected - ids
+            recomputeSelectionBounds()
+        }
     }
 
     fun eraseStrokesByIds(idsToRemove: Set<Long>) {

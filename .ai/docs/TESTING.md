@@ -25,8 +25,9 @@
 | `:app` | `app/src/test`, `app/src/androidTest` | smoke | `bundles.unitTest` / Compose UI Test |
 
 Fixtures: `core/testing/src/main/java/.../testing/` (`FakeBoardRepository`, `FakeImageStore`,
-`FakeBoardThumbnailer`, `MainDispatcherRule`, `FakeClock`, `*Fixtures`);
+`FakeBoardThumbnailer`, `FakeAppSettingsStore`, `MainDispatcherRule`, `FakeClock`, `*Fixtures`);
 `core/data/src/test/.../data/testing/TestData.kt` — domain objects for data tests.
+`BoardViewModel`/`HomeViewModel` now require an `AppSettingsStore`; pass `FakeAppSettingsStore()`.
 
 ## Commands
 
@@ -93,15 +94,22 @@ in PowerShell 5.1 only one argument is passed via `-File`, so use `pwsh` or `-Co
   `EntityMappingTest` (including `isPinned` in `BoardEntity.toDomain()`), both on in-memory Room.
 - **Image import** → `ImageAssetStorageTest` (Robolectric, real files).
 - **Preview** → `ThumbnailGeneratorTest` (`@GraphicsMode(NATIVE)`, checks the webp header and dimensions).
-- **Domain (pure logic)** → `StrokeTest`, `WorldBoundsTest`, `ViewportStateTest`,
-  `QuadtreeTest`, `LassoSelectorTest`, `BrushCalculateWidthTest`, as well as
-  `BoardSortOrderTest` (`sortedForDisplay`: pinned always first, then the chosen order).
+- **Domain (pure logic)** → `StrokeTest`, `WorldBoundsTest`, `ViewportStateTest`, `BoardImageTest`,
+  `QuadtreeTest`, `LassoSelectorTest`, `BrushCalculateWidthTest`, `StrokeCrossingTest`
+  (scribble-erase: ≥2 proper crossings, endpoint touch and self excluded), `CropRectTest`
+  (`composed`), as well as `BoardSortOrderTest` / `FolderSortingTest`
+  (`sortedForDisplay`: pinned always first, then the chosen order).
   **New geometry/sorting rules go here, without mocks.**
 - **Screen state** → `feature:board` `BoardViewModelTest` (debounce via virtual time,
-  double flush, NonCancellable), `feature:home` `HomeViewModelTest` (filter/search,
-  sorting, pin, mutually exclusive multi-select of boards and folders, batch
-  move/pin/delete).
-- **Gestures/canvas** → `core:canvas` unit (`src/test/.../canvas/**`) + instrumented
+  double flush, NonCancellable), `BoardViewModelHistoryTest` (unified undo/redo: stroke commit,
+  eraser session = one step, lasso selection, image deletion restore), `BoardStrokeControllerSelectionBoundsTest`
+  (bounds index invalidation), `BoardStrokeControllerScribbleEraseTest` (flag on/off, single vs zigzag),
+  `BoardToolControllerTest` (palette max 10 / eviction, brush size snap 4..32, per-board settings);
+  `feature:home` `HomeViewModelTest` (filter/search, sorting, pin, mutually exclusive multi-select
+  of boards and folders, batch move/pin/delete).
+- **Gestures/canvas** → `core:canvas` unit (`src/test/.../canvas/**`: `EraseAtScreenPositionTest`,
+  `ImageCropCornerTest`, `ImageGestureHandlerEvaluateHitTest`, `StylusButtonManagerTest`,
+  `StrokeGeometryCacheTest`, `BuildGeometryTest`, …) + instrumented
   (`CanvasGestureIntegrationTest`, `InfiniteCanvasViewTest`).
 - **Home UI** → `feature:home` instrumented `HomeScreenTest` (empty states).
 

@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,7 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardBottomHud
-import com.infinitecanvas.board.presentation.screen.board.huds.BoardMediaHud
+import com.infinitecanvas.board.presentation.screen.board.huds.BoardHeaderBar
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardTopBar
 import com.infinitecanvas.board.presentation.screen.board.huds.CanvasLayer
 
@@ -80,6 +83,7 @@ internal fun BoardScreen(
     val zoomScale by viewModel.zoomScale.collectAsState()
     val hasSelectedImage by viewModel.hasSelectedImage.collectAsState()
     val cropMode by viewModel.cropMode.collectAsState()
+    val boardTitle by viewModel.boardTitle.collectAsState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         CanvasLayer(
@@ -89,63 +93,67 @@ internal fun BoardScreen(
             isZoomLocked = isZoomLocked
         )
 
-        BoardTopBar(
-            selectedPresetIndex = selectedPresetIndex,
-            activeTool = activeTool,
-            activeBrush = activeBrush,
-            canUndo = canUndo,
-            canRedo = canRedo,
-            presetColors = presetColors,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 16.dp, top = 8.dp),
-            onNavigateBack = handleExit,
-            onSelectBrushType = { viewModel.selectBrushType(it) },
-            onSelectEraser = { viewModel.selectEraser() },
-            onSelectLasso = { viewModel.selectLassoTool() },
-            onUndo = { viewModel.undo() },
-            onRedo = { viewModel.redo() },
-            onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },
-            onSelectColor = { viewModel.selectColor(it) },
-            onSelectPresetIndex = { viewModel.selectPresetIndex(it) },
-            onRemovePresetColor = { viewModel.removePresetColor(it) },
-            onUpdatePresetColor = { index, color -> viewModel.updatePresetColorAt(index, color) },
-            onPinColor = { viewModel.pinCurrentColor(it) }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Верхняя панель: название доски + домой (слева) + картинки (справа).
+            BoardHeaderBar(
+                title = boardTitle,
+                createTempCameraFile = viewModel::createTempCameraFile,
+                onImageUriReady = { uri -> viewModel.insertImageFromUri(boardId, uri) },
+                onNavigateBack = handleExit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            )
 
-        BoardMediaHud(
-            createTempCameraFile = viewModel::createTempCameraFile,
-            onImageUriReady = { uri -> viewModel.insertImageFromUri(boardId, uri) },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(end = 16.dp, top = 8.dp)
-        )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                BoardTopBar(
+                    selectedPresetIndex = selectedPresetIndex,
+                    activeTool = activeTool,
+                    activeBrush = activeBrush,
+                    canUndo = canUndo,
+                    canRedo = canRedo,
+                    presetColors = presetColors,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 40.dp),
+                    onSelectBrushType = { viewModel.selectBrushType(it) },
+                    onSelectEraser = { viewModel.selectEraser() },
+                    onSelectLasso = { viewModel.selectLassoTool() },
+                    onUndo = { viewModel.undo() },
+                    onRedo = { viewModel.redo() },
+                    onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },
+                    onSelectColor = { viewModel.selectColor(it) },
+                    onSelectPresetIndex = { viewModel.selectPresetIndex(it) },
+                    onRemovePresetColor = { viewModel.removePresetColor(it) },
+                    onUpdatePresetColor = { index, color -> viewModel.updatePresetColorAt(index, color) },
+                    onPinColor = { viewModel.pinCurrentColor(it) }
+                )
 
-        BoardBottomHud(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(16.dp),
-            zoom = zoomScale,
-            isZoomLocked = isZoomLocked,
-            selectedCount = selectedStrokeIds.size,
-            hasClipboardContent = hasClipboardContent,
-            isSelectedImagePinned = isSelectedImagePinned,
-            hasSelectedImage = hasSelectedImage,
-            cropMode = cropMode,
-            onTogglePinSelectedImage = { viewModel.togglePinSelectedImage() },
-            onToggleZoomLock = { viewModel.toggleZoomLock() },
-            onResetZoom = viewModel::fitViewport,
-            onCopySelected = { viewModel.copySelectedStrokes() },
-            onPasteClipboard = { viewModel.pasteClipboardStrokes() },
-            onDeleteSelected = { viewModel.deleteSelectedStrokes() },
-            onDeleteSelectedImage = { viewModel.deleteSelectedImage() },
-            onEnterCropMode = { viewModel.enterCropMode() },
-            onApplyCrop = { viewModel.exitCropMode(apply = true) },
-            onCancelCrop = { viewModel.exitCropMode(apply = false) }
-        )
+                BoardBottomHud(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(16.dp),
+                    zoom = zoomScale,
+                    isZoomLocked = isZoomLocked,
+                    selectedCount = selectedStrokeIds.size,
+                    hasClipboardContent = hasClipboardContent,
+                    isSelectedImagePinned = isSelectedImagePinned,
+                    hasSelectedImage = hasSelectedImage,
+                    cropMode = cropMode,
+                    onTogglePinSelectedImage = { viewModel.togglePinSelectedImage() },
+                    onToggleZoomLock = { viewModel.toggleZoomLock() },
+                    onResetZoom = viewModel::fitViewport,
+                    onCopySelected = { viewModel.copySelectedStrokes() },
+                    onPasteClipboard = { viewModel.pasteClipboardStrokes() },
+                    onDeleteSelected = { viewModel.deleteSelectedStrokes() },
+                    onDeleteSelectedImage = { viewModel.deleteSelectedImage() },
+                    onEnterCropMode = { viewModel.enterCropMode() },
+                    onApplyCrop = { viewModel.exitCropMode(apply = true) },
+                    onCancelCrop = { viewModel.exitCropMode(apply = false) }
+                )
+            }
+        }
     }
 }
 

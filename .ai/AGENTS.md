@@ -83,10 +83,10 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 4. Packages `com.infinitecanvas.board.*` are the public contract between modules. **A module's namespace
    is unique** (matches its `R` class): you cannot import another module's `R`
    (except `com.infinitecanvas.designsystem.R`). In `core:data` the implementation details are
-   `BoardDao`, `AppDatabase`, `BoardRepositoryImpl` (all `internal`); what is exposed outward is the
-   domain `BoardRepository` via `createBoardRepository(...)`, and that is what
-   `AppContainer` calls. `ImageAssetStorage`, `BoardFileStorage`, `ThumbnailGenerator`
-   remain public — only `AppContainer` sees them.
+   `BoardDao`, `AppDatabase`, `BoardRepositoryImpl`, `AppSettingsStoreImpl` (all `internal`); what is
+   exposed outward is the domain `BoardRepository` via `createBoardRepository(...)` and the domain
+   `AppSettingsStore` via `createAppSettingsStore(...)` — and that is what `AppContainer` calls.
+   `ImageAssetStorage`, `BoardFileStorage`, `ThumbnailGenerator` remain public — only `AppContainer` sees them.
 5. The public API of `:core:canvas` is only `InfiniteCanvasView`, `BoardImageCache`,
    `ImageDecoder`, `computeSelectionWorldBounds`; the rest is `internal`. Feature entry points —
    `HomeRoute`/`BoardRoute`; ViewModel/controllers/HUD are module details.
@@ -120,6 +120,25 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
   `StandardTestDispatcher` + `advanceTimeBy`, not `Unconfined`.
 - **`:core:canvas` androidTest** use `FakeImageStore` from `:core:testing`, not the
   real `ImageAssetStorage` (otherwise the test pulls in `:core:data`).
+- **Unified undo/redo** — history lives in `BoardViewModel` (`undoStack`/`redoStack` of
+  `BoardSnapshot(strokes, images, selectedStrokeIds)`), not in the controllers. Controllers call
+  `onBeforeMutation()` (→ `recordHistory`) **before** mutating; `BoardSnapshot` holds `PersistentList`
+  references, so snapshots are cheap. Don't reintroduce per-controller `undoStack`s; `undo()`/`redo()`
+  restore strokes + images + selection together. Image **deletion** is undoable via deferred file
+  cleanup (`BoardImageController.removedFileNames` → `cleanupRemovedFiles` at persist); other image
+  edits (add/move/resize/pin/crop) are not in history.
+- **Two different settings mechanisms — don't mix them.** `BoardSettings` (per-board palette + brush
+  size) is stored **in the board file** (`BoardDocument.settings`). `AppSettings`
+  (`scribbleEraseEnabled`, `airSelectDeleteEnabled`) is **app-global** and stored in SharedPreferences
+  via the `AppSettingsStore` port. Both `HomeViewModel` and `BoardViewModel` take `AppSettingsStore`
+  via the constructor; tests use `FakeAppSettingsStore` from `:core:testing`.
+- **Feature flags** — scribble-erase (`BoardStrokeController.scribbleEraseEnabled`, BALLPOINT only,
+  `StrokeCrossing` requires ≥2 proper crossings) and air select/delete
+  (`StylusButtonManager`, only while the S-Pen button is held) are gated by `AppSettings`. Toggle them
+  in the Home settings dialog, not by hardcoding.
+- **Eraser/highlighter sizing** — eraser radius = `baseSize × 2` (min 8px) via `eraserScreenRadiusPx`;
+  highlighter chisel angle is `BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG = 60°` (horizontal strokes
+  wider than vertical). Both feed the renderer and hit-test — change them in one place.
 - **Fixtures** — only `:core:testing`; don't duplicate `BrushFixtures`/`StrokeRealFixtures`
   between `test` and `androidTest`.
 - **Long press in the sidebar** — `FolderSidebarItem` does NOT use `NavigationDrawerItem`:

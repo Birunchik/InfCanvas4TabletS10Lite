@@ -7,7 +7,9 @@ import com.infinitecanvas.board.data.local.id.AtomicLongIdGenerator
 import com.infinitecanvas.board.data.local.storage.BoardFileStorage
 import com.infinitecanvas.board.data.local.storage.ImageAssetStorage
 import com.infinitecanvas.board.data.local.storage.ThumbnailGenerator
+import com.infinitecanvas.board.data.local.storage.createAppSettingsStore
 import com.infinitecanvas.board.data.repository.createBoardRepository
+import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
@@ -53,6 +55,9 @@ class AppContainer(context: Context) {
     private val imageAssetStorage: ImageAssetStorage by lazy { ImageAssetStorage(appContext) }
 
     val imageStore: ImageStore get() = imageAssetStorage
+
+    // Глобальные настройки приложения (переключаемые фичи), поверх SharedPreferences.
+    val settingsStore: AppSettingsStore by lazy { createAppSettingsStore(appContext) }
 
     // Единственный генератор id на приложение. Сидируется при загрузке доски
     // (см. BoardViewModel.openBoard), поэтому новые id всегда идут после уже

@@ -5,6 +5,7 @@ import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.testing.FakeBoardRepository
+import com.infinitecanvas.board.testing.FakeAppSettingsStore
 import com.infinitecanvas.board.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ class HomeViewModelTest {
 
     @Test
     fun `initial state has empty folders and boards`() = runTest {
-        val vm = HomeViewModel(FakeBoardRepository())
+        val vm = HomeViewModel(FakeBoardRepository(), FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -71,7 +72,7 @@ class HomeViewModelTest {
             allBoardsFlow.value = listOf(board(1, "A"), board(2, "B"))
             unassignedBoardsFlow.value = listOf(board(2, "B"))
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -96,7 +97,7 @@ class HomeViewModelTest {
                 board(3, "Notes"),
             )
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -114,7 +115,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             foldersFlow.value = listOf(folder(7, "Work"))
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -136,7 +137,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             createFolderResult = { 42L }
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -158,7 +159,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             createBoardResult = { _, _ -> 99L }
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
 
         val received = mutableListOf<Long>()
@@ -180,7 +181,7 @@ class HomeViewModelTest {
             foldersFlow.value = listOf(folder(7, "Work"))
             createBoardResult = { _, _ -> 99L }
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -198,7 +199,7 @@ class HomeViewModelTest {
     @Test
     fun `renameBoard trims and forwards to repository`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.renameBoard(5, "  New Name  ")
         advanceUntilIdle()
@@ -209,7 +210,7 @@ class HomeViewModelTest {
     @Test
     fun `renameBoard ignores blank title`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.renameBoard(5, "   ")
         advanceUntilIdle()
@@ -220,7 +221,7 @@ class HomeViewModelTest {
     @Test
     fun `moveBoardToFolder forwards nullable target id`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.moveBoardToFolder(5, null)
         advanceUntilIdle()
@@ -231,7 +232,7 @@ class HomeViewModelTest {
     @Test
     fun `deleteBoard forwards id`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.deleteBoard(5)
         advanceUntilIdle()
@@ -242,7 +243,7 @@ class HomeViewModelTest {
     @Test
     fun `renameFolder trims and forwards`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.renameFolder(7, "  Work  ")
         advanceUntilIdle()
@@ -255,7 +256,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             foldersFlow.value = listOf(folder(7, "Work"))
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -281,7 +282,7 @@ class HomeViewModelTest {
             boardsByFolderFlow.value = mapOf(42L to listOf(board(1, "Board A")))
             // allBoardsFlow пуст: если фильтр остался All, грид должен быть пуст
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -304,7 +305,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             createFolderThrows = RuntimeException("DB unavailable")
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
 
         val errors = mutableListOf<HomeError>()
@@ -327,7 +328,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             createBoardThrows = RuntimeException("DB unavailable")
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
 
         val opened = mutableListOf<Long>()
@@ -358,7 +359,7 @@ class HomeViewModelTest {
                 board(3, "Gamma", folderId = null).let { it.copy(updatedAt = 200L) },
             )
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -379,7 +380,7 @@ class HomeViewModelTest {
                 board(3, "C", folderId = null).let { it.copy(updatedAt = 200L, isPinned = false) },
             )
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -392,7 +393,7 @@ class HomeViewModelTest {
     @Test
     fun `setBoardPinned forwards to repository`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
 
         vm.setBoardPinned(5, true)
         advanceUntilIdle()
@@ -405,7 +406,7 @@ class HomeViewModelTest {
     @Test
     fun `toggleBoardSelection tracks selected ids`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -422,7 +423,7 @@ class HomeViewModelTest {
     @Test
     fun `toggleBoardSelection clears folder selection and vice versa`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -437,7 +438,7 @@ class HomeViewModelTest {
     @Test
     fun `selectionMode turns on when selecting and off when set empties`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -456,7 +457,7 @@ class HomeViewModelTest {
     @Test
     fun `clearSelection exits selection mode`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -472,7 +473,7 @@ class HomeViewModelTest {
     @Test
     fun `deleteSelectedBoards deletes selected ids and clears selection`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -490,7 +491,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             foldersFlow.value = listOf(folder(7, "Work"))
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -512,7 +513,7 @@ class HomeViewModelTest {
         val repo = FakeBoardRepository().apply {
             createFolderResult = { 42L }
         }
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -529,7 +530,7 @@ class HomeViewModelTest {
     @Test
     fun `moveSelectedBoardsToFolder moves all selected and clears selection`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 
@@ -546,7 +547,7 @@ class HomeViewModelTest {
     @Test
     fun `pinSelectedBoards pins all selected and keeps selection`() = runTest {
         val repo = FakeBoardRepository()
-        val vm = HomeViewModel(repo)
+        val vm = HomeViewModel(repo, FakeAppSettingsStore())
         subscribe(vm)
         advanceUntilIdle()
 

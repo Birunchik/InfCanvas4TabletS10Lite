@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
                     imageStore = container.imageStore,
                     idGenerator = container.idGenerator,
                     applicationScope = container.applicationScope,
+                    settingsStore = container.settingsStore,
                 )
             }
         }

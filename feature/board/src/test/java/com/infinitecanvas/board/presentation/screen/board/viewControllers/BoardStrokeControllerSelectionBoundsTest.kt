@@ -34,7 +34,8 @@ class BoardStrokeControllerSelectionBoundsTest {
             idGenerator = idGenerator,
             onContentChanged = {},
             onSelectionActivated = {},
-            onBeforeMutation = {}
+            onBeforeMutation = {},
+            scribbleEraseEnabled = { true }
         )
 
     private fun stroke(id: Long, minX: Double, minY: Double, size: Double = 10.0): Stroke =

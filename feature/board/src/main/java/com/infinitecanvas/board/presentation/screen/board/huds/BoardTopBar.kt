@@ -2,8 +2,8 @@ package com.infinitecanvas.board.presentation.screen.board.huds
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,12 +55,17 @@ internal fun BoardTopBar(
     onRemovePresetColor: (Int) -> Unit,
     onUpdatePresetColor: (Int, Int) -> Unit,
     onPinColor: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    onNavigateBack: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        // Закругления только снизу: верх прижат к верхней панели (adjustment 4).
+        shape = RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = 16.dp,
+            bottomEnd = 16.dp
+        ),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp
     ) {
@@ -70,16 +74,6 @@ internal fun BoardTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onNavigateBack,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Home,
-                    contentDescription = stringResource(R.string.action_back_to_boards)
-                )
-            }
-
             BrushSelector(
                 activeTool = activeTool,
                 activeBrush = activeBrush,
@@ -221,26 +215,29 @@ private fun ToolIconToggle(
 
 @Composable
 // Слайдер отдаёт сырые px; снап к кратным 4 и кламп 4..32 делает ViewModel (6.2),
-// поэтому coerceIn здесь — только защита отображения.
+// поэтому coerceIn здесь — только защита отображения. Значение показываем сбоку (5).
 private fun BrushSizeSlider(
     currentSize: Float,
     onSizeChanged: (Float) -> Unit
 ) {
-    Column(
-        modifier = Modifier.width(130.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        modifier = Modifier.width(150.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = stringResource(R.string.brush_size_format, currentSize.toInt()),
-            style = MaterialTheme.typography.labelSmall
-        )
         Slider(
             value = currentSize.coerceIn(4f, 32f),
             onValueChange = onSizeChanged,
             valueRange = 4f..32f,
             // steps=6 даёт 8 позиций с шагом 4 px — та же сетка, что у снапа в ViewModel.
             steps = 6,
-            modifier = Modifier.height(32.dp)
+            modifier = Modifier
+                .weight(1f)
+                .height(32.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.brush_size_format, currentSize.toInt()),
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }

@@ -34,5 +34,5 @@
     <string name="action_cancel_crop">Отменить обрезку</string>
     <string name="zoom_locked">Зум заблокирован</string>
     <string name="zoom_unlocked">Зум разблокирован</string>
-    <string name="brush_size_format">Размер: %1$dpx</string>
+    <string name="brush_size_format">%1$d px</string>
 </resources>

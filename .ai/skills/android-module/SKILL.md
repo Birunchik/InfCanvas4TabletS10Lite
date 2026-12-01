@@ -72,21 +72,39 @@ state through lambda providers (`activeTool()`, `viewportState()`), not from the
 5. **Rendering** — `core/canvas/.../renderer/`; layer order in `InfiniteCanvasView`.
 6. **Hit-test/gestures** — `gestures/ImageGestureHandler.kt` as a reference (corners, body, priority).
 7. **Selection** — mutual exclusion via `onSelectionActivated`.
-8. **Undo** — currently only strokes.
+8. **Undo** — unified history: `BoardViewModel` records `BoardSnapshot(strokes, images,
+   selectedStrokeIds)` via `onBeforeMutation()`; an object type must restore into the snapshot from
+   `applySnapshot` to be undoable.
 9. **Preview** — `core/data/.../ThumbnailGenerator.kt`.
 10. **File size** — the full payload is rewritten every 1.5 s; heavy objects — a separate file/journal.
 
 ## 4. Format change (`BoardFileStorage`)
 
-- Version only upward; currently `FORMAT_VERSION = 1` and backward compatibility has been removed:
+- Version only upward; currently `FORMAT_VERSION = 2` and backward compatibility has been removed:
   reading a different version yields an empty board. Changing the layout — bump the version and describe
-  the decision in the KDoc/PR.
+  the decision in the KDoc/PR. Current order: `magic, version, viewport, strokes, images, settings`;
+  each image also carries `cropRect`.
 - No `ordinal` in the file: only stable type codes (`brushTypeCode`).
 - File replacement: `tmp → fsync → ATOMIC_MOVE` (currently `delete()` + `renameTo()` without checking).
 - A read error **must not** silently turn into an empty canvas (autosave will overwrite the board).
 - Mandatory test: round-trip of the current layout + corrupted MAGIC/version.
 
-## 5. Build/boundaries
+## 5. New global setting / feature toggle
+
+App-global toggles (e.g. scribble-erase, air select/delete) are **not** part of the board file:
+
+1. `core/domain/.../model/AppSettings.kt` — add a `Boolean` (with a default).
+2. `core/domain/.../port/AppSettingsStore.kt` — setter (suspend).
+3. `core/data/.../storage/AppSettingsStoreImpl.kt` — read/write SharedPreferences + update the
+   `MutableStateFlow`; expose via `createAppSettingsStore` (already called in `AppContainer`).
+4. `feature/home/.../dialog/SettingsDialog.kt` + `HomeViewModel` — switch + setter.
+5. Feature side: `BoardViewModel` already collects `settingsStore.settings`; read a flag through a
+   provider (e.g. `{ appSettings.value.foo }`) or expose a `StateFlow`.
+6. Tests: use `FakeAppSettingsStore` from `:core:testing`.
+
+Do not confuse this with `BoardSettings` (per-board palette/brush size, persisted in the board file).
+
+## 6. Build/boundaries
 
 - New module: `settings.gradle.kts` → `plugins { id("infcanvas.android.library") }`
   (or `id("infcanvas.android.compose")` for Compose) → `android { namespace = ... }` →
@@ -97,11 +115,13 @@ state through lambda providers (`activeTool()`, `viewportState()`), not from the
 - After changes: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-module-boundaries.ps1`;
   `.\gradlew.bat testDebugUnitTest`; if needed `buildHealth` and `connectedDebugAndroidTest`.
 
-## 6. Checklist before finishing
+## 7. Checklist before finishing
 
 - [ ] New code is in the correct module, boundaries are not violated.
 - [ ] Test in the module of the changed code, and it failed before the fix.
 - [ ] Format/type codes are not broken (or compatibility is deliberately reset in the KDoc + PR).
 - [ ] New strings — in `strings.xml`, constants — in one place.
-- [ ] Gesture behavior doesn't conflict (lasso/eraser/photo).
+- [ ] Gesture behavior doesn't conflict (lasso/eraser/photo/crop/air-hover).
+- [ ] Undoable mutations record history via `onBeforeMutation()` and are restored in `applySnapshot`.
+- [ ] Global feature toggles go through `AppSettingsStore` (not hardcoded).
 - [ ] `.ai/docs/PROJECT_MAP.md`/`.ai/docs/TESTING.md` updated if the structure changed.

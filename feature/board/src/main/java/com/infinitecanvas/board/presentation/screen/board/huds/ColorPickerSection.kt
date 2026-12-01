@@ -7,8 +7,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,55 +64,87 @@ internal fun ColorPickerSection(
     // Нулевой пресет — закреплён: его нельзя ни удалить, ни перекрасить.
     val immutableIndex = 0
 
+    // scrollState нужен, чтобы показать «размытие» на краях только при переполнении.
+    val scrollState = rememberScrollState()
+
     Box {
         Row(
             modifier = Modifier.onGloballyPositioned { anchorHeightPx = it.size.height },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // "+" прижат вплотную к палитре (adjustment 1).
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Пресеты прокручиваются по горизонтали; кнопка "+" при этом остаётся на месте.
-            // Фиксированная ширина ~5 кружков (5.2): остальные цвета доступны прокруткой (5.3).
-            Row(
-                modifier = Modifier
-                    .width(164.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                presetColors.forEachIndexed { index, colorInt ->
-                    val isSelected = activeBrushColor == colorInt
-                    val isImmutable = index == immutableIndex
-                    Box(
-                        modifier = Modifier
-                            .size(if (isSelected) 28.dp else 24.dp)
-                            .clip(CircleShape)
-                            .background(Color(colorInt))
-                            .clickable {
-                                // Закреплённый пресет не редактируется — его можно только выбрать кистью.
-                                if (isSelected && !isImmutable) {
-                                    onSelectPresetIndex(index)
-                                    menuExpanded = true
+            // Ширина ограничена ~5 кружками (5.2); при меньшем числе цветов лента сжимается,
+            // поэтому "+" всегда вплотную к последнему цвету (adjustment 1).
+            Box(modifier = Modifier.widthIn(max = 164.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(scrollState),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    presetColors.forEachIndexed { index, colorInt ->
+                        val isSelected = activeBrushColor == colorInt
+                        val isImmutable = index == immutableIndex
+                        Box(
+                            modifier = Modifier
+                                .size(if (isSelected) 28.dp else 24.dp)
+                                .clip(CircleShape)
+                                .background(Color(colorInt))
+                                .clickable {
+                                    // Закреплённый пресет не редактируется — его можно только выбрать кистью.
+                                    if (isSelected && !isImmutable) {
+                                        onSelectPresetIndex(index)
+                                        menuExpanded = true
+                                    } else {
+                                        onSelectColor(colorInt)
+                                        onSelectPresetIndex(index)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Вместо обводки — галочка контрастного цвета к фону кружка.
+                            if (isSelected) {
+                                val tint = if (Color(colorInt).luminance() > 0.5f) {
+                                    Color.Black
                                 } else {
-                                    onSelectColor(colorInt)
-                                    onSelectPresetIndex(index)
+                                    Color.White
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Вместо обводки — галочка контрастного цвета к фону кружка.
-                        if (isSelected) {
-                            val tint = if (Color(colorInt).luminance() > 0.5f) {
-                                Color.Black
-                            } else {
-                                Color.White
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(16.dp)
-                            )
                         }
+                    }
+                }
+
+                // «Размытие» только там, где реально есть скрытые цвета: слева — если
+                // лента прокручена от начала, справа — если прокручена не до конца.
+                // Когда цвет полностью виден (крайний), размытия нет (adjustment).
+                // Высота фиксирована (28.dp = выбранный кружок): fillMaxHeight здесь
+                // растянул бы ленту на всю высоту экрана (родитель — Row с unbounded height).
+                if (scrollState.maxValue > 0) {
+                    val fadeColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    if (scrollState.value > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(18.dp)
+                                .height(28.dp)
+                                .background(Brush.horizontalGradient(listOf(fadeColor, Color.Transparent)))
+                        )
+                    }
+                    if (scrollState.value < scrollState.maxValue) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(18.dp)
+                                .height(28.dp)
+                                .background(Brush.horizontalGradient(listOf(Color.Transparent, fadeColor)))
+                        )
                     }
                 }
             }

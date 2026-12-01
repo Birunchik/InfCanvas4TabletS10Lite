@@ -2,6 +2,7 @@ package com.infinitecanvas.board.presentation.screen.board
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
@@ -13,7 +14,8 @@ internal class BoardViewModelFactory(
     private val thumbnailGenerator: BoardThumbnailer,
     private val imageStore: ImageStore,
     private val idGenerator: IdGenerator,
-    private val applicationScope: CoroutineScope
+    private val applicationScope: CoroutineScope,
+    private val settingsStore: AppSettingsStore
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     // isAssignableFrom — чтобы фабрика работала и для подклассов BoardViewModel;
@@ -25,7 +27,8 @@ internal class BoardViewModelFactory(
                 thumbnailGenerator = thumbnailGenerator,
                 imageStore = imageStore,
                 idGenerator = idGenerator,
-                applicationScope = applicationScope
+                applicationScope = applicationScope,
+                settingsStore = settingsStore
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

@@ -3,8 +3,10 @@ package com.infinitecanvas.board.presentation.screen.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.feature.home.R
+import com.infinitecanvas.board.domain.model.AppSettings
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.sortedForDisplay
+import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,7 +32,8 @@ private fun <T> Set<T>.toggle(value: T): Set<T> =
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeViewModel(
-    private val repository: BoardRepository
+    private val repository: BoardRepository,
+    private val settingsStore: AppSettingsStore
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
@@ -125,6 +128,18 @@ internal class HomeViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState()
     )
+
+    // Глобальные настройки приложения (переключаемые фичи).
+    val settings: StateFlow<AppSettings> = settingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    fun setScribbleEraseEnabled(enabled: Boolean) {
+        viewModelScope.launch(errorHandler) { settingsStore.setScribbleEraseEnabled(enabled) }
+    }
+
+    fun setAirSelectDeleteEnabled(enabled: Boolean) {
+        viewModelScope.launch(errorHandler) { settingsStore.setAirSelectDeleteEnabled(enabled) }
+    }
 
     fun selectFilter(filter: FolderFilter) {
         _selectedFilter.value = filter

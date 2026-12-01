@@ -32,6 +32,7 @@ internal fun CanvasLayer(
     val cropMode by viewModel.cropMode.collectAsState()
     val cropImageId by viewModel.cropImageId.collectAsState()
     val cropInnerRect by viewModel.cropInnerRect.collectAsState()
+    val airSelectDeleteEnabled by viewModel.airSelectDeleteEnabled.collectAsState()
 
     // Bitmap — тяжёлый и не immutable объект, его нельзя класть в StateFlow, поэтому
     // кэш лишь инкрементит тик: Canvas перерисуется, когда картинка догрузится.
@@ -63,6 +64,7 @@ internal fun CanvasLayer(
         cropMode = cropMode,
         cropImageId = cropImageId,
         cropInnerRect = cropInnerRect,
+        airSelectDeleteEnabled = airSelectDeleteEnabled,
         // Палец не рисует: одиночный touch уходит в pan/zoom (если не попал в картинку),
         // иначе ладонь оставляла бы штрихи при работе пером.
         allowFingerDrawing = false,

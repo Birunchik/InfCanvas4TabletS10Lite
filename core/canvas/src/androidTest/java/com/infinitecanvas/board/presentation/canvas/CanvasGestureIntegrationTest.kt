@@ -398,6 +398,36 @@ class CanvasGestureIntegrationTest {
     }
 
     @Test
+    fun lasso_fingerOnUnpinnedImage_selectsImage() {
+        // В режиме лассо палец по картинке выбирает её, а не рисует лассо поверх (adjustment 4).
+        val img = BoardImage(
+            id = 1L,
+            fileName = "test.png",
+            bounds = WorldBounds(50.0, 50.0, 150.0, 150.0),
+            isPinned = false
+        )
+        val selectedIds = mutableListOf<Long?>()
+        compose.setContent {
+            CanvasUnderTest(
+                images = listOf(img),
+                activeTool = CanvasTool.LASSO,
+                allowFingerDrawing = false,
+                onImageSelected = { selectedIds += it }
+            )
+        }
+        compose.waitForIdle()
+        awaitCanvas()
+
+        compose.onNodeWithTag("canvas").performTouchInput {
+            click(Offset(100f, 100f))
+        }
+        compose.waitForIdle()
+        awaitCanvas()
+
+        assertTrue("в режиме лассо палец должен выбирать картинку", selectedIds.any { it == 1L })
+    }
+
+    @Test
     fun imageDrag_commitsOnlyOnRelease() {
         // Выделенный unpinned image, drag из (100,100) в (150,150).
         // onUpdateImageBounds — ровно 1 раз, на up, с новым bounds (world сдвинут на +50,+50).

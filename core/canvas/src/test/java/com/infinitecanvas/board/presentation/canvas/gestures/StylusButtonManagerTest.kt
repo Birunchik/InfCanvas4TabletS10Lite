@@ -3,6 +3,8 @@ package com.infinitecanvas.board.presentation.canvas.gestures
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import com.infinitecanvas.board.domain.model.CanvasTool
+import com.infinitecanvas.board.domain.model.ViewportState
+import com.infinitecanvas.board.domain.spatial.Quadtree
 import com.infinitecanvas.board.testing.FakeClock
 import io.mockk.every
 import io.mockk.mockk
@@ -43,6 +45,10 @@ class StylusButtonManagerTest {
     ): StylusButtonManager = StylusButtonManager(
         activeTool = activeTool,
         onStateChanged = onStateChanged,
+        viewportState = { ViewportState() },
+        quadtree = { Quadtree.build(emptyList()) },
+        airSelectDeleteEnabled = { true },
+        onAirEraseStrokes = {},
         clock = { clock.nowMs },
     )
 

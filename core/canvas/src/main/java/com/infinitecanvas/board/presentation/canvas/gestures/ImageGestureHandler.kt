@@ -92,7 +92,8 @@ internal class ImageGestureHandler(
      * Возвращает true, если жест полностью обработан.
      *
      * Стилус и forced eraser картинку не перетаскивают: ими рисуют/стирают, поэтому
-     * для них выделение только сбрасывается. Ресайз — лишь для touch.
+     * для них выделение только сбрасывается. Ресайз — лишь для touch и не в режиме лассо;
+     * перетаскивание/выделение картинки пальцем работает и в режиме лассо (adjustment 4).
      */
     suspend fun AwaitPointerEventScope.tryHandleImmediateGesture(
         firstDown: PointerInputChange,
@@ -110,11 +111,11 @@ internal class ImageGestureHandler(
         val selectedImg = hit.selectedImg
         if (selectedImg != null) {
             // Угол важнее тела: иначе попадание в угол внутри bounds начинало бы drag,
-            // и ресайз был бы недоступен у маленьких картинок.
+            // и ресайз был бы недоступен у маленьких картинок. Ресайз не в режиме лассо.
             if (!isStylusOrEraser && !isForcedEraser && !isLassoMode && hit.hitCornerOnSelected != null) {
                 handleImageResize(pointerId, selectedImg, hit.hitCornerOnSelected)
                 return true
-            } else if (!isStylusOrEraser && !isForcedEraser && !isLassoMode && hit.hitSelectedImgBody) {
+            } else if (!isStylusOrEraser && !isForcedEraser && hit.hitSelectedImgBody) {
                 val startX = if (selectedImg.isPinned) screenDownX else worldDownX
                 val startY = if (selectedImg.isPinned) screenDownY else worldDownY
                 handleImageDrag(pointerId, selectedImg, startX, startY)
@@ -125,11 +126,20 @@ internal class ImageGestureHandler(
         }
 
         // Невыделенную закреплённую картинку при первом касании выделяем и перетаскиваем,
-        // без случайного срабатывания ресайза за невидимые угловые маркеры
+        // без случайного срабатывания ресайза за невидимые угловые маркеры.
         val hitPinnedImg = hit.hitPinnedImg
-        if (!isStylusOrEraser && !isForcedEraser && !isLassoMode && hitPinnedImg != null) {
+        if (!isStylusOrEraser && !isForcedEraser && hitPinnedImg != null) {
             onImageSelected(hitPinnedImg.id)
             handleImageDrag(pointerId, hitPinnedImg, screenDownX, screenDownY)
+            return true
+        }
+
+        // В режиме лассо палец по незакреплённой (не выделенной) картинке тоже выделяет
+        // и перетаскивает её — иначе лассо «рисовалось бы поверх» фото (adjustment 4).
+        val hitUnpinnedImg = hit.hitUnpinnedImg
+        if (isLassoMode && !isStylusOrEraser && !isForcedEraser && hitUnpinnedImg != null) {
+            onImageSelected(hitUnpinnedImg.id)
+            handleImageDrag(pointerId, hitUnpinnedImg, worldDownX, worldDownY)
             return true
         }
 

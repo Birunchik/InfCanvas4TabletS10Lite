@@ -66,12 +66,12 @@ private fun shouldAddPoint(
     return hypot(wx - last.x, wy - last.y) >= minDist
 }
 
-// Радиус ластика теперь зависит от размера кисти (6.1): база 4px → 18px на экране,
-// что сохраняет прежний дефолтный размер ластика, а больший размер кисти даёт больший ластик.
+// Радиус ластика привязан к размеру кисти: радиус = baseSize * 2 (крупнее кончика пера),
+// минимум 8px.
 internal fun eraserScreenRadiusPx(brushBaseSize: Float): Float =
-    (brushBaseSize * ERASER_RADIUS_PER_BRUSH_PX).coerceAtLeast(4f)
+    (brushBaseSize * ERASER_RADIUS_PER_BRUSH_PX).coerceAtLeast(8f)
 
-internal const val ERASER_RADIUS_PER_BRUSH_PX = 4.5f
+internal const val ERASER_RADIUS_PER_BRUSH_PX = 2.0f
 
 // Радиус ластика задан в экранных px и делится на scale: в world он растёт
 // при отдалении, поэтому на экране ластик ощущается одинаково.

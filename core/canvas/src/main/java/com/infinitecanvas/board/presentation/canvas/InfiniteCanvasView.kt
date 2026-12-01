@@ -52,6 +52,7 @@ fun InfiniteCanvasView(
     cropMode: Boolean = false,
     cropImageId: Long? = null,
     cropInnerRect: CropRect = CropRect.FULL,
+    airSelectDeleteEnabled: Boolean = true,
     onCanvasViewportSizeChanged: (widthPx: Int, heightPx: Int) -> Unit,
     /**
      * Источник id для коммитимого штриха — обязателен намеренно.
@@ -95,6 +96,7 @@ fun InfiniteCanvasView(
         cropMode = cropMode,
         cropImageId = cropImageId,
         cropInnerRect = cropInnerRect,
+        airSelectDeleteEnabled = airSelectDeleteEnabled,
         renderState = renderState,
         interactionState = interactionState,
         nextStrokeId = nextStrokeId,

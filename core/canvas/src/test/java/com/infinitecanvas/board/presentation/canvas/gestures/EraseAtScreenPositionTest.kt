@@ -179,11 +179,11 @@ class EraseAtScreenPositionTest {
 
     @Test
     fun `eraser screen radius scales with brush size`() {
-        // 6.1: радиус ластика растёт с размером кисти; база 4px → 18px (старый дефолт).
-        assertEquals(18.0, eraserScreenRadiusPx(4f).toDouble(), EPS)
-        assertEquals(36.0, eraserScreenRadiusPx(8f).toDouble(), EPS)
-        assertEquals(144.0, eraserScreenRadiusPx(32f).toDouble(), EPS)
-        assertEquals(4.0, eraserScreenRadiusPx(0f).toDouble(), EPS)
+        // Радиус ластика = baseSize * 2, минимум 8.
+        assertEquals(8.0, eraserScreenRadiusPx(4f).toDouble(), EPS)
+        assertEquals(16.0, eraserScreenRadiusPx(8f).toDouble(), EPS)
+        assertEquals(64.0, eraserScreenRadiusPx(32f).toDouble(), EPS)
+        assertEquals(8.0, eraserScreenRadiusPx(0f).toDouble(), EPS)
     }
 
     private companion object {

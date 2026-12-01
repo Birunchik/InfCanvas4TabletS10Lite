@@ -24,6 +24,8 @@ private val ColorSelectionBorder = Color(0xFF276DE8)
 private val ColorEraserCursor = Color(0x33838383)
 private val ColorEraserCursorBorder = Color(0xFF6E6E6E)
 private val ColorCropDim = Color(0x66000000)
+private val ColorLassoCursorFill = Color(0x1A1B6EF3)
+private val ColorLassoCursorBorder = Color(0xFF1B6EF3)
 
 internal fun DrawScope.drawScreenOverlays(
     viewportState: ViewportState,
@@ -178,4 +180,18 @@ internal fun DrawScope.drawScreenOverlays(
             style = Stroke(width = 2f)
         )
     }
+
+    // 5. Курсор лассо — пунктирный кружок, подобный ластику.
+    val lassoCursor = gestureHandler.lassoScreenPos
+    if (lassoCursor != null) {
+        drawCircle(color = ColorLassoCursorFill, radius = LassoCursorRadiusPx, center = lassoCursor)
+        drawCircle(
+            color = ColorLassoCursorBorder,
+            radius = LassoCursorRadiusPx,
+            center = lassoCursor,
+            style = Stroke(width = 2f, pathEffect = screenDashEffect)
+        )
+    }
 }
+
+private const val LassoCursorRadiusPx = 12f

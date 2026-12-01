@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.canvas.gestures
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -16,6 +17,8 @@ internal class LassoGestureHandler(
     private val interactionState: CanvasInteractionState,
     private val onLassoSelectionCommitted: (Set<Long>) -> Unit,
     private val onImageSelected: (Long?) -> Unit,
+    private val onLassoPosChanged: (Offset) -> Unit,
+    private val onLassoPosCleared: () -> Unit,
     private val onStateChanged: () -> Unit
 ) {
     val lassoPoints = interactionState.lassoPoints
@@ -33,6 +36,7 @@ internal class LassoGestureHandler(
         lassoPoints.clear()
         lassoWorldPath.reset()
         appendFilteredPoints(firstDown, viewportState(), lassoPoints, minStepPx = 6.0, incrementalPath = lassoWorldPath)
+        onLassoPosChanged(firstDown.position)
         onStateChanged()
 
         while (true) {
@@ -48,12 +52,14 @@ internal class LassoGestureHandler(
                 onLassoSelectionCommitted(foundIds)
                 lassoPoints.clear()
                 lassoWorldPath.reset()
+                onLassoPosCleared()
                 onStateChanged()
                 break
             } else {
                 if (appendFilteredPoints(change, viewportState(), lassoPoints, minStepPx = 6.0, incrementalPath = lassoWorldPath)) {
                     onStateChanged()
                 }
+                onLassoPosChanged(change.position)
                 change.consume()
             }
         }

@@ -36,6 +36,7 @@ internal fun rememberCanvasGestureHandler(
     cropMode: Boolean,
     cropImageId: Long?,
     cropInnerRect: CropRect,
+    airSelectDeleteEnabled: Boolean,
     renderState: CanvasRenderState,
     interactionState: CanvasInteractionState,
     nextStrokeId: () -> Long,
@@ -66,6 +67,7 @@ internal fun rememberCanvasGestureHandler(
     val currentCropMode by rememberUpdatedState(cropMode)
     val currentCropImageId by rememberUpdatedState(cropImageId)
     val currentCropInnerRect by rememberUpdatedState(cropInnerRect)
+    val currentAirSelectDelete by rememberUpdatedState(airSelectDeleteEnabled)
 
     // rememberUpdatedState: генератор id приходит из ViewModel и теоретически может
     // смениться; handler создаётся один раз, поэтому читаем актуальную ссылку.
@@ -105,6 +107,7 @@ internal fun rememberCanvasGestureHandler(
             cropMode = { currentCropMode },
             cropImageId = { currentCropImageId },
             cropInnerRect = { currentCropInnerRect },
+            airSelectDeleteEnabled = { currentAirSelectDelete },
             nextStrokeId = { currentNextStrokeId() },
             onStrokeCommitted = currentOnCommit,
             onEraseStrokes = currentOnErase,

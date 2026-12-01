@@ -46,6 +46,7 @@ internal class CanvasGestureHandler(
     private val cropMode: () -> Boolean,
     private val cropImageId: () -> Long?,
     private val cropInnerRect: () -> CropRect,
+    private val airSelectDeleteEnabled: () -> Boolean,
     private val nextStrokeId: () -> Long,
     private val onStrokeCommitted: (Stroke) -> Unit,
     private val onEraseStrokes: (Set<Long>) -> Unit,
@@ -60,7 +61,14 @@ internal class CanvasGestureHandler(
     private val onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit,
     private val onStateChanged: () -> Unit
 ) {
-    private val stylusManager = StylusButtonManager(activeTool, onStateChanged)
+    private val stylusManager = StylusButtonManager(
+        activeTool = activeTool,
+        onStateChanged = onStateChanged,
+        viewportState = viewportState,
+        quadtree = quadtree,
+        airSelectDeleteEnabled = airSelectDeleteEnabled,
+        onAirEraseStrokes = onEraseStrokes
+    )
     private val imageHandler = ImageGestureHandler(
         viewportState = viewportState,
         images = images,
@@ -83,6 +91,8 @@ internal class CanvasGestureHandler(
         interactionState = interactionState,
         onLassoSelectionCommitted = onLassoSelectionCommitted,
         onImageSelected = onImageSelected,
+        onLassoPosChanged = stylusManager::updateLassoPos,
+        onLassoPosCleared = stylusManager::clearLassoPos,
         onStateChanged = onStateChanged
     )
     private val strokeOrEraserHandler = StrokeOrEraserGestureHandler(
@@ -122,6 +132,7 @@ internal class CanvasGestureHandler(
     val previewImageId: Long? get() = imageHandler.previewImageId
     val previewImageBounds: WorldBounds? get() = imageHandler.previewImageBounds
     val eraserScreenPos: Offset? get() = stylusManager.eraserScreenPos
+    val lassoScreenPos: Offset? get() = stylusManager.lassoScreenPos
     val eraserScreenRadius: Float get() = eraserScreenRadiusPx(activeBrush().baseSize)
 
     val lassoWorldPath: Path get() = interactionState.lassoWorldPath

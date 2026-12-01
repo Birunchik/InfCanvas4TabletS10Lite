@@ -19,8 +19,10 @@ import com.infinitecanvas.board.domain.model.BrushDefaults.HIGHLIGHTER_CHISEL_AN
 // поэтому опираться на это поле между вызовами нельзя.
 private val highlighterLayerPaint = Paint()
 
-// Chisel-матрица: растягивает путь по Y в 4.5 раза в системе, повёрнутой на -30°,
-// а при отрисовке масштаб сжимается обратно той же парой поворотов.
+// Chisel-матрица: растягивает путь по Y в 4.5 раза в системе, повёрнутой на угол
+// HIGHLIGHTER_CHISEL_ANGLE_DEG, а при отрисовке масштаб сжимается обратно той же
+// парой поворотов. Угол 60° даёт диагональный скос, при котором горизонтальный
+// штрих шире вертикального.
 private val forwardChiselMatrix = Matrix().apply {
     postRotate(-HIGHLIGHTER_CHISEL_ANGLE_DEG)
     postScale(1f, 4.5f)

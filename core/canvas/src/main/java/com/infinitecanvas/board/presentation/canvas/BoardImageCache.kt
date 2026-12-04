@@ -14,17 +14,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// ── НОВОЕ: шов для тестируемости ──
-/** Абстракция над BitmapFactory.decodeFile: тест подменяет декодер без Robolectric shadows. */
+/** 
+ * Интерфейс декодера изображений.
+ * 
+ * Служит швом (seam) для тестируемости: позволяет подменять реальный [BitmapFactory.decodeFile]
+ * в юнит-тестах без использования тяжеловесных теней Robolectric (Robolectric Shadows).
+ */
 fun interface ImageDecoder {
     fun decode(file: File): ImageBitmap?
 }
 
+/**
+ * LRU-кэш битмапов изображений на холсте с фоновой асинхронной подгрузкой.
+ *
+ * @param imageStore Порт доступа к файловому хранилищу изображений доски.
+ * @param scope Корутин-скоп для выполнения фоновой загрузки файлов.
+ * @param onImageLoaded Колбэк, вызываемый после успешной подгрузки битмапа в кэш (триггерит перерисовку Canvas).
+ * @param decoder Декодер файлов в [ImageBitmap].
+ * @param ioDispatcher Диспетчер для выполнения операций ввода-вывода (по умолчанию [Dispatchers.IO]).
+ * @param maxCacheKb Максимальный объем памяти кэша в килобайтах (по умолчанию 64 МБ).
+ */
 class BoardImageCache(
     private val imageStore: ImageStore,
     private val scope: CoroutineScope,
     private val onImageLoaded: () -> Unit,
-    // НОВЫЕ параметры с дефолтами — обратная совместимость сохранена:
     private val decoder: ImageDecoder = ImageDecoder { file ->
         BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
     },

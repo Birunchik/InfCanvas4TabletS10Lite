@@ -17,8 +17,20 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * Бросается при несовпадении MAGIC или номера версии доски.
+ *
+ * [unsupportedVersion] разделяет «файл чужой версии» (true) от «битый MAGIC» (false):
+ * импорт контейнера должен показать разные ошибки, хотя обычное чтение доски
+ * и в том, и в другом случае возвращает пустую доску.
+ */
+internal class BoardFormatException(
+    val unsupportedVersion: Boolean
+) : IOException(if (unsupportedVersion) "unsupported board version" else "bad board magic")
 
 /**
   Высокоскоростное бинарное хранилище геометрии досок и метаданных изображений.
@@ -60,69 +72,7 @@ class BoardFileStorage(context: Context) {
         val tempFile = File(boardsDir, "board_$boardId.tmp")
 
         DataOutputStream(BufferedOutputStream(FileOutputStream(tempFile), 32 * 1024)).use { out ->
-            // Порядок полей — часть контракта файла: viewport → штрихи → изображения → настройки.
-            // Тип кисти — стабильный код (см. brushTypeCode), а не ordinal.
-            out.writeInt(MAGIC_HEADER)
-            out.writeInt(FORMAT_VERSION)
-
-            // ViewportState
-            out.writeDouble(viewport.offsetX)
-            out.writeDouble(viewport.offsetY)
-            out.writeDouble(viewport.scale)
-
-            // Штрихи
-            out.writeInt(strokes.size)
-            for (i in strokes.indices) {
-                val s = strokes[i]
-                out.writeLong(s.id)
-
-                out.writeInt(brushTypeCode(s.brush.type))
-                out.writeInt(s.brush.colorArgb)
-                out.writeFloat(s.brush.baseSize)
-                out.writeFloat(s.brush.opacity)
-
-                out.writeDouble(s.bounds.minX)
-                out.writeDouble(s.bounds.minY)
-                out.writeDouble(s.bounds.maxX)
-                out.writeDouble(s.bounds.maxY)
-
-                val pts = s.points
-                out.writeInt(pts.size)
-                for (j in pts.indices) {
-                    val p = pts[j]
-                    out.writeDouble(p.x)
-                    out.writeDouble(p.y)
-                    out.writeFloat(p.pressure)
-                    out.writeLong(p.timestampMs)
-                }
-            }
-
-            // Изображения
-            out.writeInt(images.size)
-            for (i in images.indices) {
-                val img = images[i]
-                out.writeLong(img.id)
-                out.writeUTF(img.fileName)
-                out.writeDouble(img.bounds.minX)
-                out.writeDouble(img.bounds.minY)
-                out.writeDouble(img.bounds.maxX)
-                out.writeDouble(img.bounds.maxY)
-                out.writeInt(img.zIndex)
-                out.writeBoolean(img.isPinned)
-                out.writeFloat(img.cropRect.minU)
-                out.writeFloat(img.cropRect.minV)
-                out.writeFloat(img.cropRect.maxU)
-                out.writeFloat(img.cropRect.maxV)
-            }
-
-            // Настройки доски (палитра + размер кисти) — в конце, после изображений.
-            val palette = settings.palette
-            out.writeInt(palette.size)
-            for (i in palette.indices) {
-                out.writeInt(palette[i])
-            }
-            out.writeFloat(settings.brushSize)
-
+            writePayload(out, strokes, images, viewport, settings)
             out.flush()
         }
 
@@ -130,6 +80,82 @@ class BoardFileStorage(context: Context) {
             targetFile.delete()
         }
         tempFile.renameTo(targetFile)
+    }
+
+    /**
+     * Кодирует payload в поток в фиксированном порядке полей. Выделено отдельно от
+     * [writeBoardPayload], чтобы импорт контейнера мог переиспользовать тот же
+     * единственный кодек, а не дублировать раскладку.
+     */
+    internal fun writePayload(
+        out: DataOutputStream,
+        strokes: List<Stroke>,
+        images: List<BoardImage>,
+        viewport: ViewportState,
+        settings: BoardSettings
+    ) {
+        // Порядок полей — часть контракта файла: viewport → штрихи → изображения → настройки.
+        // Тип кисти — стабильный код (см. brushTypeCode), а не ordinal.
+        out.writeInt(MAGIC_HEADER)
+        out.writeInt(FORMAT_VERSION)
+
+        // ViewportState
+        out.writeDouble(viewport.offsetX)
+        out.writeDouble(viewport.offsetY)
+        out.writeDouble(viewport.scale)
+
+        // Штрихи
+        out.writeInt(strokes.size)
+        for (i in strokes.indices) {
+            val s = strokes[i]
+            out.writeLong(s.id)
+
+            out.writeInt(brushTypeCode(s.brush.type))
+            out.writeInt(s.brush.colorArgb)
+            out.writeFloat(s.brush.baseSize)
+            out.writeFloat(s.brush.opacity)
+
+            out.writeDouble(s.bounds.minX)
+            out.writeDouble(s.bounds.minY)
+            out.writeDouble(s.bounds.maxX)
+            out.writeDouble(s.bounds.maxY)
+
+            val pts = s.points
+            out.writeInt(pts.size)
+            for (j in pts.indices) {
+                val p = pts[j]
+                out.writeDouble(p.x)
+                out.writeDouble(p.y)
+                out.writeFloat(p.pressure)
+                out.writeLong(p.timestampMs)
+            }
+        }
+
+        // Изображения
+        out.writeInt(images.size)
+        for (i in images.indices) {
+            val img = images[i]
+            out.writeLong(img.id)
+            out.writeUTF(img.fileName)
+            out.writeDouble(img.bounds.minX)
+            out.writeDouble(img.bounds.minY)
+            out.writeDouble(img.bounds.maxX)
+            out.writeDouble(img.bounds.maxY)
+            out.writeInt(img.zIndex)
+            out.writeBoolean(img.isPinned)
+            out.writeFloat(img.cropRect.minU)
+            out.writeFloat(img.cropRect.minV)
+            out.writeFloat(img.cropRect.maxU)
+            out.writeFloat(img.cropRect.maxV)
+        }
+
+        // Настройки доски (палитра + размер кисти) — в конце, после изображений.
+        val palette = settings.palette
+        out.writeInt(palette.size)
+        for (i in palette.indices) {
+            out.writeInt(palette[i])
+        }
+        out.writeFloat(settings.brushSize)
     }
 
     // Неверный MAGIC или несовпадающая версия не бросают исключение, а дают пустую
@@ -142,110 +168,125 @@ class BoardFileStorage(context: Context) {
         }
 
         DataInputStream(BufferedInputStream(FileInputStream(file), 32 * 1024)).use { input ->
-            val magic = input.readInt()
-            if (magic != MAGIC_HEADER) {
-                return@withContext StoredCanvasPayload(emptyList(), emptyList(), ViewportState())
+            try {
+                readPayloadStrict(input)
+            } catch (e: BoardFormatException) {
+                // Неверный MAGIC/версия → пустая доска. EOFException не ловим
+                // намеренно: обрезанный файл должен всплыть, а не прикинуться пустым.
+                StoredCanvasPayload(emptyList(), emptyList(), ViewportState())
             }
-            val version = input.readInt()
-            if (version != FORMAT_VERSION) {
-                return@withContext StoredCanvasPayload(emptyList(), emptyList(), ViewportState())
-            }
-
-            val viewport = ViewportState(
-                offsetX = input.readDouble(),
-                offsetY = input.readDouble(),
-                scale = input.readDouble()
-            )
-
-            // coerceIn: без clamp на мусорный счётчик ArrayList(huge) бросит
-            // OOM/IllegalCapacity до того, как EOFException поймает мусор.
-            val strokeCount = input.readInt().coerceIn(0, MAX_STROKE_COUNT)
-            val strokes = ArrayList<Stroke>(strokeCount)
-
-            for (i in 0 until strokeCount) {
-                val id = input.readLong()
-                val rawTypeCode = input.readInt()
-                val colorArgb = input.readInt()
-                val baseSize = input.readFloat()
-                val opacity = input.readFloat()
-
-                val brush = Brush(
-                    type = brushTypeFromCode(rawTypeCode),
-                    colorArgb = colorArgb,
-                    baseSize = baseSize,
-                    opacity = opacity
-                )
-
-                val bounds = WorldBounds(
-                    minX = input.readDouble(),
-                    minY = input.readDouble(),
-                    maxX = input.readDouble(),
-                    maxY = input.readDouble()
-                )
-
-                val pointCount = input.readInt().coerceIn(0, MAX_POINT_COUNT)
-                val points = ArrayList<StrokePoint>(pointCount)
-                for (j in 0 until pointCount) {
-                    points.add(
-                        StrokePoint(
-                            x = input.readDouble(),
-                            y = input.readDouble(),
-                            pressure = input.readFloat(),
-                            timestampMs = input.readLong()
-                        )
-                    )
-                }
-
-                strokes.add(
-                    Stroke(
-                        id = id,
-                        points = points,
-                        brush = brush,
-                        bounds = bounds
-                    )
-                )
-            }
-
-            val imageCount = input.readInt().coerceIn(0, MAX_IMAGE_COUNT)
-            val images = ArrayList<BoardImage>(imageCount)
-            for (i in 0 until imageCount) {
-                images.add(
-                    BoardImage(
-                        id = input.readLong(),
-                        fileName = input.readUTF(),
-                        bounds = WorldBounds(
-                            minX = input.readDouble(),
-                            minY = input.readDouble(),
-                            maxX = input.readDouble(),
-                            maxY = input.readDouble()
-                        ),
-                        zIndex = input.readInt(),
-                        isPinned = input.readBoolean(),
-                        cropRect = CropRect(
-                            minU = input.readFloat(),
-                            minV = input.readFloat(),
-                            maxU = input.readFloat(),
-                            maxV = input.readFloat()
-                        )
-                    )
-                )
-            }
-
-            // Настройки доски идут после изображений; отсутствие секции в повреждённом
-            // файле приведёт к EOFException, а не к молчаливому пустому значению.
-            val paletteCount = input.readInt().coerceIn(0, MAX_PALETTE_COUNT)
-            val palette = ArrayList<Int>(paletteCount)
-            for (i in 0 until paletteCount) {
-                palette.add(input.readInt())
-            }
-            val brushSize = input.readFloat()
-            val settings = BoardSettings(
-                palette = palette.ifEmpty { BoardSettings.DEFAULT_PALETTE },
-                brushSize = brushSize.coerceIn(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE)
-            )
-
-            StoredCanvasPayload(strokes = strokes, images = images, viewport = viewport, settings = settings)
         }
+    }
+
+    /**
+     * Строгий декодер payload: бросает [BoardFormatException] при неверном MAGIC/версии
+     * и EOFException при обрезанном файле. Используется импортом контейнера, где
+     * «чужая версия» обязана быть ошибкой, а не молчаливой пустой доской.
+     */
+    internal fun readPayloadStrict(input: DataInputStream): StoredCanvasPayload {
+        val magic = input.readInt()
+        if (magic != MAGIC_HEADER) {
+            throw BoardFormatException(unsupportedVersion = false)
+        }
+        val version = input.readInt()
+        if (version != FORMAT_VERSION) {
+            throw BoardFormatException(unsupportedVersion = true)
+        }
+
+        val viewport = ViewportState(
+            offsetX = input.readDouble(),
+            offsetY = input.readDouble(),
+            scale = input.readDouble()
+        )
+
+        // coerceIn: без clamp на мусорный счётчик ArrayList(huge) бросит
+        // OOM/IllegalCapacity до того, как EOFException поймает мусор.
+        val strokeCount = input.readInt().coerceIn(0, MAX_STROKE_COUNT)
+        val strokes = ArrayList<Stroke>(strokeCount)
+
+        for (i in 0 until strokeCount) {
+            val id = input.readLong()
+            val rawTypeCode = input.readInt()
+            val colorArgb = input.readInt()
+            val baseSize = input.readFloat()
+            val opacity = input.readFloat()
+
+            val brush = Brush(
+                type = brushTypeFromCode(rawTypeCode),
+                colorArgb = colorArgb,
+                baseSize = baseSize,
+                opacity = opacity
+            )
+
+            val bounds = WorldBounds(
+                minX = input.readDouble(),
+                minY = input.readDouble(),
+                maxX = input.readDouble(),
+                maxY = input.readDouble()
+            )
+
+            val pointCount = input.readInt().coerceIn(0, MAX_POINT_COUNT)
+            val points = ArrayList<StrokePoint>(pointCount)
+            for (j in 0 until pointCount) {
+                points.add(
+                    StrokePoint(
+                        x = input.readDouble(),
+                        y = input.readDouble(),
+                        pressure = input.readFloat(),
+                        timestampMs = input.readLong()
+                    )
+                )
+            }
+
+            strokes.add(
+                Stroke(
+                    id = id,
+                    points = points,
+                    brush = brush,
+                    bounds = bounds
+                )
+            )
+        }
+
+        val imageCount = input.readInt().coerceIn(0, MAX_IMAGE_COUNT)
+        val images = ArrayList<BoardImage>(imageCount)
+        for (i in 0 until imageCount) {
+            images.add(
+                BoardImage(
+                    id = input.readLong(),
+                    fileName = input.readUTF(),
+                    bounds = WorldBounds(
+                        minX = input.readDouble(),
+                        minY = input.readDouble(),
+                        maxX = input.readDouble(),
+                        maxY = input.readDouble()
+                    ),
+                    zIndex = input.readInt(),
+                    isPinned = input.readBoolean(),
+                    cropRect = CropRect(
+                        minU = input.readFloat(),
+                        minV = input.readFloat(),
+                        maxU = input.readFloat(),
+                        maxV = input.readFloat()
+                    )
+                )
+            )
+        }
+
+        // Настройки доски идут после изображений; отсутствие секции в повреждённом
+        // файле приведёт к EOFException, а не к молчаливому пустому значению.
+        val paletteCount = input.readInt().coerceIn(0, MAX_PALETTE_COUNT)
+        val palette = ArrayList<Int>(paletteCount)
+        for (i in 0 until paletteCount) {
+            palette.add(input.readInt())
+        }
+        val brushSize = input.readFloat()
+        val settings = BoardSettings(
+            palette = palette.ifEmpty { BoardSettings.DEFAULT_PALETTE },
+            brushSize = brushSize.coerceIn(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE)
+        )
+
+        return StoredCanvasPayload(strokes = strokes, images = images, viewport = viewport, settings = settings)
     }
 
     suspend fun deleteBoardFiles(boardId: Long) = withContext(Dispatchers.IO) {

@@ -15,18 +15,28 @@ internal fun DrawScope.drawStrokeLayers(
     selectionDragDx: Double,
     selectionDragDy: Double,
     pathCache: StrokeGeometryCache,
-    draggedStrokesBuffer: MutableList<Stroke>
+    draggedStrokesBuffer: MutableList<Stroke>,
+    scale: Float = 1.0f,
+    minScreenSizePx: Float = 1.0f
 ) {
+    // LOD: при сильном отдалении штрих становится суб-пиксельным (невидимым) — пропускаем,
+    // чтобы не гонять тысячи drawPath/saveLayer на кадр при панорамировании.
+    fun isVisible(stroke: Stroke): Boolean {
+        val w = stroke.bounds.width.toFloat() * scale
+        val h = stroke.bounds.height.toFloat() * scale
+        return w >= minScreenSizePx || h >= minScreenSizePx
+    }
+
     if (!isDraggingNow) {
         for (i in visibleStrokes.indices) {
             val stroke = visibleStrokes[i]
-            if (stroke.brush.type == BrushType.HIGHLIGHTER) {
+            if (stroke.brush.type == BrushType.HIGHLIGHTER && isVisible(stroke)) {
                 drawCachedGeometry(pathCache.getOrBuild(stroke))
             }
         }
         for (i in visibleStrokes.indices) {
             val stroke = visibleStrokes[i]
-            if (stroke.brush.type != BrushType.HIGHLIGHTER) {
+            if (stroke.brush.type != BrushType.HIGHLIGHTER && isVisible(stroke)) {
                 drawCachedGeometry(pathCache.getOrBuild(stroke))
             }
         }

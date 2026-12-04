@@ -208,7 +208,8 @@ fun InfiniteCanvasView(
                 selectionDragDx = gestureHandler.selectionDragDx,
                 selectionDragDy = gestureHandler.selectionDragDy,
                 pathCache = renderState.pathCache,
-                draggedStrokesBuffer = renderState.draggedStrokesBuffer
+                draggedStrokesBuffer = renderState.draggedStrokesBuffer,
+                scale = viewportState.scale.toFloat()
             )
 
             // 4. Активный (рисуемый сейчас) штрих

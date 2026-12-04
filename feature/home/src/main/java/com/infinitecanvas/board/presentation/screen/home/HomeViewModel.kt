@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.home
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.feature.home.R
@@ -7,7 +8,12 @@ import com.infinitecanvas.board.domain.model.AppSettings
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.sortedForDisplay
 import com.infinitecanvas.board.domain.port.AppSettingsStore
+import com.infinitecanvas.board.domain.port.BoardExportResult
+import com.infinitecanvas.board.domain.port.BoardImportResult
+import com.infinitecanvas.board.domain.port.BoardTransfer
+import com.infinitecanvas.board.domain.port.BoardTransferError
 import com.infinitecanvas.board.domain.repository.BoardRepository
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
@@ -33,7 +39,8 @@ private fun <T> Set<T>.toggle(value: T): Set<T> =
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeViewModel(
     private val repository: BoardRepository,
-    private val settingsStore: AppSettingsStore
+    private val settingsStore: AppSettingsStore,
+    private val boardTransfer: BoardTransfer
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
@@ -55,6 +62,16 @@ internal class HomeViewModel(
 
     private val _errorEvents = MutableSharedFlow<HomeError>(extraBufferCapacity = 1)
     val errorEvents: SharedFlow<HomeError> = _errorEvents.asSharedFlow()
+
+    // Не-ошибочные уведомления (например, «доска экспортирована»). messageResId —
+    // ресурс, строка резолвится на стороне UI, как в HomeError.
+    private val _infoEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    val infoEvents: SharedFlow<Int> = _infoEvents.asSharedFlow()
+
+    // Файл, готовый к передаче через share-sheet. UI подхватывает его, строит
+    // ACTION_SEND-интент и открывает системный «Поделиться».
+    private val _shareBoardEvents = MutableSharedFlow<File>(extraBufferCapacity = 1)
+    val shareBoardEvents: SharedFlow<File> = _shareBoardEvents.asSharedFlow()
 
     private val errorHandler = CoroutineExceptionHandler { _, throwable ->
         _errorEvents.tryEmit(HomeError(R.string.error_operation_failed, throwable))
@@ -300,4 +317,54 @@ internal class HomeViewModel(
             repository.deleteBoard(boardId)
         }
     }
+
+    // --- Импорт/экспорт досок ---
+
+    // Экспортирует доску в URI, выбранный системным пикером (SAF). Успех — info-событие,
+    // провал — errorEvents с точным сообщением по BoardTransferError.
+    fun exportBoard(boardId: Long, destinationUri: Uri) {
+        viewModelScope.launch(errorHandler) {
+            when (val result = boardTransfer.exportBoard(boardId, destinationUri)) {
+                is BoardExportResult.Success ->
+                    _infoEvents.tryEmit(R.string.export_board_success)
+                is BoardExportResult.Failed ->
+                    _errorEvents.tryEmit(HomeError(result.error.messageResId()))
+            }
+        }
+    }
+
+    // Импортирует доску из выбранного файла как новую доску в текущую папку.
+    // При успехе открывает её (openBoardEvents), при провале — точная ошибка.
+    fun importBoard(sourceUri: Uri) {
+        val targetFolderId = (_selectedFilter.value as? FolderFilter.Custom)?.folderId
+        viewModelScope.launch(errorHandler) {
+            when (val result = boardTransfer.importBoard(sourceUri, targetFolderId)) {
+                is BoardImportResult.Success ->
+                    _openBoardEvents.tryEmit(result.boardId)
+                is BoardImportResult.Failed ->
+                    _errorEvents.tryEmit(HomeError(result.error.messageResId()))
+            }
+        }
+    }
+
+    // Экспортирует доску в локальный файл для «Поделиться». Файл создаёт UI
+    // (знает cacheDir и имя), ViewModel пишет контент и по успеху эмитит
+    // shareBoardEvents — UI открывает share-sheet.
+    fun shareBoard(boardId: Long, destinationFile: File) {
+        viewModelScope.launch(errorHandler) {
+            when (val result = boardTransfer.exportBoard(boardId, destinationFile)) {
+                is BoardExportResult.Success ->
+                    _shareBoardEvents.tryEmit(destinationFile)
+                is BoardExportResult.Failed ->
+                    _errorEvents.tryEmit(HomeError(result.error.messageResId()))
+            }
+        }
+    }
+}
+
+private fun BoardTransferError.messageResId(): Int = when (this) {
+    BoardTransferError.BOARD_NOT_FOUND -> R.string.error_transfer_board_not_found
+    BoardTransferError.UNSUPPORTED_VERSION -> R.string.error_transfer_unsupported_version
+    BoardTransferError.CORRUPTED_FILE -> R.string.error_transfer_corrupted
+    BoardTransferError.IO_ERROR -> R.string.error_transfer_io
 }

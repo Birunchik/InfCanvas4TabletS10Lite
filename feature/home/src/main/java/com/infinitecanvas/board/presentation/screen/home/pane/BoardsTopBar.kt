@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,7 +41,7 @@ import com.infinitecanvas.board.domain.model.BoardSortOrder
  *
  * Расположение задано требованием: иконка сортировки слева от поиска,
  * иконка настроек — справа от поиска. Порядок по убыванию близости к заголовку:
- * [настройки] [поиск] [сортировка] | заголовок (слева), меню папок — слева.
+ * [настройки] [импорт] [поиск] [сортировка] | заголовок (слева), меню папок — слева.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +50,7 @@ internal fun BoardsTopBar(
     sortOrder: BoardSortOrder,
     onOpenDrawer: (() -> Unit)?,
     onRequestSearch: () -> Unit,
+    onRequestImport: () -> Unit,
     onSelectSortOrder: (BoardSortOrder) -> Unit,
     onRequestSettings: () -> Unit
 ) {
@@ -128,7 +130,17 @@ internal fun BoardsTopBar(
                         contentDescription = stringResource(R.string.search_boards_hint)
                     )
                 }
-                // Настройки — правее поиска.
+                // Импорт доски из файла — правее поиска.
+                IconButton(
+                    onClick = onRequestImport,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.UploadFile,
+                        contentDescription = stringResource(R.string.action_import_board)
+                    )
+                }
+                // Настройки — правее импорта.
                 IconButton(
                     onClick = onRequestSettings,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

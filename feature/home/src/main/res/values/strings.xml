@@ -59,4 +59,14 @@
     <string name="dialog_delete_folder_message">«%1$s» будет удалена. Доски внутри переместятся в «%2$s».</string>
 
     <string name="error_operation_failed">Не удалось выполнить операцию</string>
+
+    <string name="action_import_board">Импорт</string>
+    <string name="action_export_board">Экспорт</string>
+    <string name="action_share_board">Поделиться</string>
+    <string name="share_board_chooser_title">Поделиться доской</string>
+    <string name="export_board_success">Доска экспортирована</string>
+    <string name="error_transfer_board_not_found">Доска не найдена</string>
+    <string name="error_transfer_unsupported_version">Файл из более новой версии приложения</string>
+    <string name="error_transfer_corrupted">Файл повреждён или не является доской InfCanvas</string>
+    <string name="error_transfer_io">Не удалось прочитать или записать файл</string>
 </resources>

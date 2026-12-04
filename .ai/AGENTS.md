@@ -132,8 +132,9 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
   (`scribbleEraseEnabled`, `airSelectDeleteEnabled`) is **app-global** and stored in SharedPreferences
   via the `AppSettingsStore` port. Both `HomeViewModel` and `BoardViewModel` take `AppSettingsStore`
   via the constructor; tests use `FakeAppSettingsStore` from `:core:testing`.
-- **Feature flags** — scribble-erase (`BoardStrokeController.scribbleEraseEnabled`, BALLPOINT only,
-  `StrokeCrossing` requires ≥2 proper crossings) and air select/delete
+- **Feature flags** — scribble-erase (`BoardStrokeController.scribbleEraseEnabled`, BALLPOINT only:
+  `StrokeCrossing` requires ≥4 steep crossings (angle ≥ 25°) with alternating sign, and the scribble
+  stroke itself is removed together with the crossed strokes) and air select/delete
   (`StylusButtonManager`, only while the S-Pen button is held) are gated by `AppSettings`. Toggle them
   in the Home settings dialog, not by hardcoding.
 - **Eraser/highlighter sizing** — eraser radius = `baseSize × 2` (min 8px) via `eraserScreenRadiusPx`;

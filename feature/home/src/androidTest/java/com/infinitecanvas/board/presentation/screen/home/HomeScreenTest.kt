@@ -11,6 +11,7 @@ import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.presentation.theme.ui.InfCanvasTheme
 import com.infinitecanvas.board.testing.FakeBoardRepository
 import com.infinitecanvas.board.testing.FakeAppSettingsStore
+import com.infinitecanvas.board.testing.FakeBoardTransfer
 import org.junit.Rule
 import org.junit.Test
 
@@ -55,7 +56,7 @@ class HomeScreenTest {
             foldersFlow.value = emptyList()
             allBoardsFlow.value = emptyList()
         }
-        val vm = HomeViewModel(repo, FakeAppSettingsStore())
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
         setHomeScreen(vm)
 
         composeRule
@@ -69,7 +70,7 @@ class HomeScreenTest {
             foldersFlow.value = listOf(folder())
             // boardsByFolderFlow[7] по умолчанию = emptyList()
         }
-        val vm = HomeViewModel(repo, FakeAppSettingsStore())
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
         vm.selectFilter(FolderFilter.Custom(7, "Work"))
         setHomeScreen(vm)
 
@@ -84,7 +85,7 @@ class HomeScreenTest {
             foldersFlow.value = emptyList()
             allBoardsFlow.value = listOf(board(1, "Alpha"))
         }
-        val vm = HomeViewModel(repo, FakeAppSettingsStore())
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
         vm.updateSearchQuery("zzz")   // ни одна доска не совпадает
         setHomeScreen(vm)
 

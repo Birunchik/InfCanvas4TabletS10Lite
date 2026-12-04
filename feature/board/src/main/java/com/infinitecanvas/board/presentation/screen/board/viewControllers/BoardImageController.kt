@@ -52,8 +52,10 @@ internal class BoardImageController(
     // физическое удаление откладывается, пока картинка может вернуться через undo/redo.
     private val removedFileNames = mutableSetOf<String>()
 
-    // Клампим сразу после загрузки: pinned-bounds сохранены под прежний размер экрана
-    // и после поворота/смены устройства могут оказаться за пределами viewport.
+    /**
+     * Инициализирует список изображений при открытии доски.
+     * Автоматически прижимает pinned-картинки к границам экрана текущего устройства.
+     */
     fun setInitialImages(images: List<BoardImage>) {
         _images.value = images
         _selectedImageId.value = null
@@ -70,8 +72,13 @@ internal class BoardImageController(
         _selectedImageId.value = null
     }
 
-    // Сначала вписываем размер в allowedW/H, затем прижимаем только minX/minY к
-    // [0, max-w]: размер уже вписан, поэтому maxX/maxY выводятся из него. margin = 16 px.
+    /**
+     * Гарантирует, что закреплённые (pinned) изображения остаются видимыми на экране при изменении
+     * размера контейнера или повороте устройства.
+     *
+     * Сначала пропорционально вписывает размеры в границы viewport с отступом 16 px,
+     * затем прижимает левый верхний угол к экранным координатам.
+     */
     fun clampPinnedImagesToViewport(widthPx: Int, heightPx: Int) {
         if (widthPx <= 0 || heightPx <= 0) return
         val maxW = widthPx.toDouble()
@@ -114,10 +121,13 @@ internal class BoardImageController(
         }
     }
 
+    /** Создает временный файл во внешнем хранилище кэша для снимка камеры. */
     fun createTempCameraFile(): File = imageStore.createTempCameraFile()
 
-    // Центр — середина viewport в world, ширина — 45 % экрана, но не больше исходника;
-    // делим на scale, чтобы вставка не зависела от текущего зума.
+    /**
+     * Импортирует изображение из [Uri] во внутреннее хранилище доски и вставляет его по центру экрана.
+     * Размер картинки рассчитывается как 45% от ширины экрана с учётом текущего зума.
+     */
     fun insertImageFromUri(boardId: Long, uri: Uri) {
         if (boardId <= 0L) return
         scope.launch {
@@ -156,6 +166,7 @@ internal class BoardImageController(
         }
     }
 
+    /** Выделяет указанное изображение по ID. */
     fun selectImage(imageId: Long?) {
         _selectedImageId.value = imageId
         if (imageId != null) {
@@ -163,12 +174,19 @@ internal class BoardImageController(
         }
     }
 
+    /** Снимает выделение с текущего изображения. */
     fun clearSelection() {
         _selectedImageId.value = null
     }
 
-    // Пин: world→screen (закрепляем к экрану), отпин: screen→world. Bounds меняют
-    // систему координат, поэтому после конвертации обязателен clamp к viewport.
+    /**
+     * Переключает режим закрепления (Pin) выбранного изображения.
+     *
+     * > [!NOTE]
+     * > **Инвариант системы координат**:
+     * > - При пине (`isPinned = true`): bounds пересчитываются из мировых координат в экранные (`worldToScreen`).
+     * > - При отпине (`isPinned = false`): bounds пересчитываются из экранных координат в мировые (`screenToWorld`).
+     */
     fun togglePinSelectedImage() {
         val targetId = _selectedImageId.value ?: return
         val vp = viewportController.viewportState.value
@@ -202,6 +220,7 @@ internal class BoardImageController(
         onContentChanged()
     }
 
+    /** Обновляет границы (bounds) изображения при перетаскивании или изменении размера. */
     fun updateImageBounds(imageId: Long, newBounds: WorldBounds) {
         _images.update { list ->
             list.map { img -> if (img.id == imageId) img.resized(newBounds) else img }
@@ -221,9 +240,10 @@ internal class BoardImageController(
         onContentChanged()
     }
 
-    // Удаление картинки (2.3): убираем из модели, но файл стираем не сразу — undo
-    // должен вернуть картинку, а для этого файл обязан остаться на диске. Физическое
-    // удаление отложено до cleanupRemovedFiles (когда картинка больше не нужна истории).
+    /**
+     * Удаляет выделенное изображение из списка и модели.
+     * Файл на диске стирается отложенно (через [cleanupRemovedFiles]), чтобы действие можно было отменить (Undo).
+     */
     fun deleteSelectedImage() {
         val targetId = _selectedImageId.value ?: return
         val target = _images.value.firstOrNull { it.id == targetId } ?: return

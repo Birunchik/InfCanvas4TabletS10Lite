@@ -91,7 +91,10 @@ internal class BoardStrokeController(
         return result
     }
 
-    // История не переживает загрузку; выделение сбрасывается — id из старого документа невалидны.
+    /**
+     * Инициализирует начальный набор штрихов при открытии доски.
+     * Сбрасывает выделение и перестраивает пространственный индекс Quadtree.
+     */
     fun setInitialStrokes(strokes: List<Stroke>) {
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
@@ -114,16 +117,22 @@ internal class BoardStrokeController(
         recomputeSelectionBounds()
     }
 
+    /** Начинает сессию группировки стёртых штрихов (непрерывный жест ластика). */
     fun beginEraseSession() {
         eraseSessionActive = true
         eraseHistoryRecorded = false
     }
 
+    /** Завершает сессию группировки ластика при отпускании пальца/стилуса. */
     fun endEraseSession() {
         eraseSessionActive = false
         eraseHistoryRecorded = false
     }
 
+    /**
+     * Завершает рисование нового штриха, фиксирует его в списке, добавляет в Quadtree
+     * и проверяет на перечёркивание (Scribble-Erase), если включена соответствующая фича.
+     */
     fun onStrokeCommitted(stroke: Stroke) {
         onBeforeMutation()
         val currentList = _strokes.value
@@ -131,13 +140,20 @@ internal class BoardStrokeController(
         invalidateBoundsIndex()
         _quadtree.value.insert(stroke)  // in-place, без эмита
 
-        // Scribble-erase: ручка удаляет штрихи, которые перечеркнула несколько раз.
-        // Удаление — в тот же undo-шаг, что и сам штрих (история уже записана выше).
-        if (scribbleEraseEnabled() && stroke.brush.type == BrushType.BALLPOINT) {
+        // Scribble-erase: ручка удаляет штрихи, которые перечеркнула несколько раз,
+        // причём сам штрих-перечёркивание тоже исчезает. Всё — в тот же undo-шаг,
+        // что и сам штрих (история уже записана выше). Дешёвый предфильтр
+        // looksLikeScribble отсекает обычные штрихи письма, чтобы не гонять
+        // дорогой поиск пересечений на каждом коммите.
+        if (scribbleEraseEnabled() && stroke.brush.type == BrushType.BALLPOINT &&
+            StrokeCrossing.looksLikeScribble(stroke.points)
+        ) {
             val candidates = ArrayList<Stroke>(16)
             _quadtree.value.query(stroke.bounds, candidates)
-            val crossedIds = StrokeCrossing.findCrossedIds(stroke, candidates, minCrossings = 2)
-            removeStrokesInternal(crossedIds)
+            val crossedIds = StrokeCrossing.findCrossedIds(stroke, candidates)
+            if (crossedIds.isNotEmpty()) {
+                removeStrokesInternal(crossedIds + stroke.id)
+            }
         }
 
         onContentChanged()
@@ -160,6 +176,10 @@ internal class BoardStrokeController(
         }
     }
 
+    /**
+     * Стирайет штрихи по их ID. В рамках активной сессии ластика запись в историю [onBeforeMutation]
+     * выполняется только один раз при первом стирании в текущем жесте.
+     */
     fun eraseStrokesByIds(idsToRemove: Set<Long>) {
         if (idsToRemove.isEmpty()) return
         val currentList = _strokes.value
@@ -185,6 +205,7 @@ internal class BoardStrokeController(
         onContentChanged()
     }
 
+    /** Выделяет указанный набор штрихов и вычисляет общую рамку выделения. */
     fun selectStrokes(ids: Set<Long>) {
         _selectedStrokeIds.value = ids
         recomputeSelectionBounds()
@@ -194,11 +215,13 @@ internal class BoardStrokeController(
         }
     }
 
+    /** Снимает выделение со всех штрихов. */
     fun clearSelection() {
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
     }
 
+    /** Удаляет все выделенные штрихи с созданием записи в истории undo/redo. */
     fun deleteSelectedStrokes() {
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty()) return
@@ -215,8 +238,10 @@ internal class BoardStrokeController(
         _selectionBounds.value = null
     }
 
-    // Сначала remove старых id, потом insert перемещённых: insert по существующему id
-    // оставил бы в quadtree orphan-узел со старыми bounds.
+    /**
+     * Сдвигает выделенные штрихи на смещение ([dx], [dy]) в мировых координатах.
+     * Обновляет Quadtree за счет предварительного удаления старых узлов и вставки новых bounds.
+     */
     fun moveSelectedStrokes(dx: Double, dy: Double) {
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty() || (dx == 0.0 && dy == 0.0)) return
@@ -251,6 +276,7 @@ internal class BoardStrokeController(
         onContentChanged()
     }
 
+    /** Копирует текущее выделение штрихов во внутренний буфер обмена. */
     fun copySelectedStrokes() {
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty()) return
@@ -261,8 +287,9 @@ internal class BoardStrokeController(
         }
     }
 
-    // id берётся у генератора: nanoTime давал значения, не связанные с порядком
-    // создания (на нём держится порядок наложения) и не гарантировал уникальность.
+    /**
+     * Вставляет штрихи из буфера обмена со смещением каскадом и генерацией новых уникальных ID.
+     */
     fun pasteClipboardStrokes() {
         val clipboard = _clipboardStrokes.value
         if (clipboard.isEmpty()) return

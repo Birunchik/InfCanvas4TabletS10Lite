@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                     idGenerator = container.idGenerator,
                     applicationScope = container.applicationScope,
                     settingsStore = container.settingsStore,
+                    boardTransfer = container.boardTransfer,
                 )
             }
         }

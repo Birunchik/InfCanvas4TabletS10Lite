@@ -8,6 +8,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
+import com.infinitecanvas.board.domain.port.BoardTransfer
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
@@ -22,7 +23,8 @@ fun AppNavHost(
     imageStore: ImageStore,
     idGenerator: IdGenerator,
     applicationScope: CoroutineScope,
-    settingsStore: AppSettingsStore
+    settingsStore: AppSettingsStore,
+    boardTransfer: BoardTransfer
 ) {
     val navController = rememberNavController()
 
@@ -34,6 +36,7 @@ fun AppNavHost(
             HomeRoute(
                 repository = repository,
                 settingsStore = settingsStore,
+                boardTransfer = boardTransfer,
                 onOpenBoard = { boardId ->
                     navController.navigate("board/$boardId") {
                         // launchSingleTop гасит двойной тап по карточке: иначе в бэкстеке две одинаковые доски

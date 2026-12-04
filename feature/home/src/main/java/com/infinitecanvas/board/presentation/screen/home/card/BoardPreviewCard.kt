@@ -38,6 +38,8 @@ internal fun BoardPreviewCard(
     onToggleSelection: () -> Unit,
     onRequestRename: () -> Unit,
     onRequestMove: () -> Unit,
+    onRequestShare: () -> Unit,
+    onRequestExport: () -> Unit,
     onRequestPin: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -82,6 +84,8 @@ internal fun BoardPreviewCard(
                 onRequestPin = onRequestPin,
                 onRequestRename = onRequestRename,
                 onRequestMove = onRequestMove,
+                onRequestShare = onRequestShare,
+                onRequestExport = onRequestExport,
                 onRequestDelete = onRequestDelete
             )
         }

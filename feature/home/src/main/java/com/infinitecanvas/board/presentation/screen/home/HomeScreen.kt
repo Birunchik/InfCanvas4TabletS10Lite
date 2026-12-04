@@ -2,6 +2,9 @@ package com.infinitecanvas.board.presentation.screen.home
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.infinitecanvas.feature.home.R
+import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.presentation.screen.home.pane.BoardsGridPane
+import java.io.File
 import com.infinitecanvas.board.presentation.screen.home.dialog.CreateFolderDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.DeleteConfirmationDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.MoveToFolderDialog
@@ -56,6 +62,20 @@ internal fun HomeScreen(
     }
 
     LaunchedEffect(viewModel) {
+        viewModel.infoEvents.collect { messageResId ->
+            snackbarHostState.showSnackbar(
+                message = context.getStringRes(messageResId)
+            )
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.shareBoardEvents.collect { file ->
+            shareBoardFile(context, file)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
         viewModel.openBoardEvents.collect { boardId ->
             onOpenBoard(boardId)
         }
@@ -64,6 +84,41 @@ internal fun HomeScreen(
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+
+    // Доска, для которой открыт системный диалог «Сохранить как». Хранится между
+    // вызовом launch() и колбэком результата: колбэк сам по себе не знает, какую
+    // доску экспортировали.
+    var pendingExportBoard by remember { mutableStateOf<BoardSummary?>(null) }
+
+    // Импорт: открывает любой файл; несовпадение формата отфильтрует BoardTransfer.
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importBoard(uri)
+    }
+
+    // Экспорт: системный «Сохранить как» с предложенным именем <название>.infcanvas.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(INF_CANVAS_MIME)
+    ) { uri ->
+        val board = pendingExportBoard
+        pendingExportBoard = null
+        if (uri != null && board != null) viewModel.exportBoard(board.id, uri)
+    }
+
+    val onRequestImport: () -> Unit = {
+        importLauncher.launch(arrayOf("*/*"))
+    }
+
+    val onRequestExportBoard: (BoardSummary) -> Unit = { board ->
+        pendingExportBoard = board
+        exportLauncher.launch("${sanitizeFileName(board.title)}.infcanvas")
+    }
+
+    val onRequestShareBoard: (BoardSummary) -> Unit = { board ->
+        val file = createShareFile(context, board.title)
+        viewModel.shareBoard(board.id, file)
+    }
 
     val folderNamesById = remember(state.folders) {
         state.folders.associate { it.id to it.name }
@@ -98,6 +153,7 @@ internal fun HomeScreen(
                     folderNamesById = folderNamesById,
                     onOpenDrawer = null,
                     onRequestSearch = { showSearchDialog = true },
+                    onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
                     onRequestSettings = { showSettingsDialog = true },
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
@@ -106,6 +162,8 @@ internal fun HomeScreen(
                     onClearSelection = viewModel::clearSelection,
                     onRequestRenameBoard = { dialogState = HomeDialogState.RenameBoard(it) },
                     onRequestMoveBoard = { dialogState = HomeDialogState.MoveBoard(it) },
+                    onRequestShareBoard = onRequestShareBoard,
+                    onRequestExportBoard = onRequestExportBoard,
                     onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
                     onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
@@ -145,6 +203,7 @@ internal fun HomeScreen(
                     folderNamesById = folderNamesById,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onRequestSearch = { showSearchDialog = true },
+                    onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
                     onRequestSettings = { showSettingsDialog = true },
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
@@ -153,6 +212,8 @@ internal fun HomeScreen(
                     onClearSelection = viewModel::clearSelection,
                     onRequestRenameBoard = { dialogState = HomeDialogState.RenameBoard(it) },
                     onRequestMoveBoard = { dialogState = HomeDialogState.MoveBoard(it) },
+                    onRequestShareBoard = onRequestShareBoard,
+                    onRequestExportBoard = onRequestExportBoard,
                     onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
                     onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
@@ -291,7 +352,6 @@ internal fun HomeScreen(
         )
     }
 }
-
 /**
  * Обёртка над Context.getString для вызова из LaunchedEffect: messageResId
  * известен только в runtime (Flow-событие), поэтому stringResource не подходит —
@@ -299,3 +359,37 @@ internal fun HomeScreen(
  */
 @SuppressLint("LocalContextGetResourceValueCall")
 private fun Context.getStringRes(@StringRes resId: Int): String = getString(resId)
+
+/** MIME-тип контейнера доски (совпадает с расширением .infcanvas). */
+private const val INF_CANVAS_MIME = "application/x-infcanvas"
+
+/** Каталог в cacheDir для файлов, отдаваемых через FileProvider («Поделиться»). */
+private const val SHARED_BOARDS_DIR = "shared_boards"
+
+/** Превращает название доски в безопасное имя файла для «Сохранить как». */
+private fun sanitizeFileName(title: String): String {
+    val cleaned = title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    return cleaned.ifBlank { "board" }
+}
+
+/** Создаёт уникальный .infcanvas-файл в cacheDir/shared_boards/ для «Поделиться». */
+private fun createShareFile(context: Context, title: String): File {
+    val dir = File(context.cacheDir, SHARED_BOARDS_DIR).apply { mkdirs() }
+    return File(dir, "${sanitizeFileName(title)}_${System.currentTimeMillis()}.infcanvas")
+}
+
+/** Открывает системный share-sheet для готового .infcanvas-файла доски. */
+private fun shareBoardFile(context: Context, file: File) {
+    val authority = "${context.packageName}.fileprovider"
+    val uri = FileProvider.getUriForFile(context, authority, file)
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = INF_CANVAS_MIME
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(
+        sendIntent,
+        context.getString(R.string.share_board_chooser_title)
+    )
+    context.startActivity(chooser)
+}

@@ -31,6 +31,8 @@ internal fun BoardsGrid(
     onToggleSelection: (Long) -> Unit,
     onRequestRename: (BoardSummary) -> Unit,
     onRequestMove: (BoardSummary) -> Unit,
+    onRequestShare: (BoardSummary) -> Unit,
+    onRequestExport: (BoardSummary) -> Unit,
     onRequestPin: (BoardSummary) -> Unit,
     onDelete: (BoardSummary) -> Unit
 ) {
@@ -62,6 +64,8 @@ internal fun BoardsGrid(
                 onToggleSelection = { onToggleSelection(board.id) },
                 onRequestRename = { onRequestRename(board) },
                 onRequestMove = { onRequestMove(board) },
+                onRequestShare = { onRequestShare(board) },
+                onRequestExport = { onRequestExport(board) },
                 onRequestPin = { onRequestPin(board) },
                 onRequestDelete = { onDelete(board) }
             )

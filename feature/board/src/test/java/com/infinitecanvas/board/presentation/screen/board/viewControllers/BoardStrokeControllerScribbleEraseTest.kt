@@ -30,8 +30,24 @@ class BoardStrokeControllerScribbleEraseTest {
         brush = Brush()
     )
 
-    // Зигзаг, дважды пересекающий горизонталь (в x=30 и x=70).
+    // Зигзаг, четырежды пересекающий горизонталь (в x=10/30/50/70) с чередованием направления.
     private fun zigzag(id: Long) = Stroke.create(
+        id = id,
+        points = listOf(
+            StrokePoint(10.0, 0.0, 1f),
+            StrokePoint(10.0, 100.0, 1f),
+            StrokePoint(30.0, 100.0, 1f),
+            StrokePoint(30.0, 0.0, 1f),
+            StrokePoint(50.0, 0.0, 1f),
+            StrokePoint(50.0, 100.0, 1f),
+            StrokePoint(70.0, 100.0, 1f),
+            StrokePoint(70.0, 0.0, 1f)
+        ),
+        brush = Brush()
+    )
+
+    // Зигзаг с двумя пересечениями (вниз на x=30, вверх на x=70) — ниже порога 4.
+    private fun twoCrossZigzag(id: Long) = Stroke.create(
         id = id,
         points = listOf(
             StrokePoint(30.0, 0.0, 1f),
@@ -50,12 +66,22 @@ class BoardStrokeControllerScribbleEraseTest {
     )
 
     @Test
-    fun `zigzag deletes crossed stroke when enabled`() {
+    fun `zigzag deletes crossed stroke and itself when enabled`() {
         val c = controller(scribbleEraseEnabled = true)
         c.onStrokeCommitted(horizontal(1L))
         c.onStrokeCommitted(zigzag(2L))
 
-        assertEquals(listOf(2L), c.strokes.value.map { it.id })
+        // Перечёркнутый штрих И сам штрих-перечёркивание исчезают.
+        assertEquals(emptyList<Long>(), c.strokes.value.map { it.id })
+    }
+
+    @Test
+    fun `two crossings do not delete`() {
+        val c = controller(scribbleEraseEnabled = true)
+        c.onStrokeCommitted(horizontal(1L))
+        c.onStrokeCommitted(twoCrossZigzag(2L))
+
+        assertEquals(setOf(1L, 2L), c.strokes.value.map { it.id }.toSet())
     }
 
     @Test

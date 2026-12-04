@@ -49,6 +49,7 @@ internal fun BoardsGridPane(
     folderNamesById: Map<Long, String>,
     onOpenDrawer: (() -> Unit)?,
     onRequestSearch: () -> Unit,
+    onRequestImport: () -> Unit,
     onSelectSortOrder: (BoardSortOrder) -> Unit,
     onRequestSettings: () -> Unit,
     onCreateBoard: () -> Unit,
@@ -57,6 +58,8 @@ internal fun BoardsGridPane(
     onClearSelection: () -> Unit,
     onRequestRenameBoard: (BoardSummary) -> Unit,
     onRequestMoveBoard: (BoardSummary) -> Unit,
+    onRequestShareBoard: (BoardSummary) -> Unit,
+    onRequestExportBoard: (BoardSummary) -> Unit,
     onRequestPinBoard: (BoardSummary) -> Unit,
     onDeleteBoard: (BoardSummary) -> Unit,
     onMoveSelectedBoards: () -> Unit,
@@ -78,6 +81,7 @@ internal fun BoardsGridPane(
                 sortOrder = state.sortOrder,
                 onOpenDrawer = onOpenDrawer,
                 onRequestSearch = onRequestSearch,
+                onRequestImport = onRequestImport,
                 onSelectSortOrder = onSelectSortOrder,
                 onRequestSettings = onRequestSettings
             )
@@ -154,6 +158,8 @@ internal fun BoardsGridPane(
                     onToggleSelection = onToggleBoardSelection,
                     onRequestRename = onRequestRenameBoard,
                     onRequestMove = onRequestMoveBoard,
+                    onRequestShare = onRequestShareBoard,
+                    onRequestExport = onRequestExportBoard,
                     onRequestPin = onRequestPinBoard,
                     onDelete = onDeleteBoard
                 )

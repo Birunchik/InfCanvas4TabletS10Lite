@@ -43,6 +43,8 @@ internal fun BoardCardFooter(
     isPinned: Boolean,
     onRequestRename: () -> Unit,
     onRequestMove: () -> Unit,
+    onRequestShare: () -> Unit,
+    onRequestExport: () -> Unit,
     onRequestPin: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -124,6 +126,20 @@ internal fun BoardCardFooter(
                     onClick = {
                         menuExpanded = false
                         onRequestMove()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_share_board)) },
+                    onClick = {
+                        menuExpanded = false
+                        onRequestShare()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_export_board)) },
+                    onClick = {
+                        menuExpanded = false
+                        onRequestExport()
                     }
                 )
                 DropdownMenuItem(

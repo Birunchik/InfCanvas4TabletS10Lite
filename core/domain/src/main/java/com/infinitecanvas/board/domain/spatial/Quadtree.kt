@@ -18,8 +18,7 @@ import kotlin.math.sqrt
  *
  * Root bounds фиксированы на ±[DEFAULT_HALF_SIZE]. Штрихи, нарисованные
  * за пределами этого диапазона, попадают в корневой узел и будут возвращаться
- * `query` только при пересечении root bounds — типичный сценарий (viewport
- * zoom 0.15–8×) гарантированно укладывается внутрь.
+ * `query` только при пересечении root bounds — типичная доска укладывается внутрь.
  *
  * Штрих хранится в узле, который ПОЛНОСТЬЮ содержит его bounds; иначе остаётся
  * в родителе. query обязан обходить items родителя и детей, а не только листья.
@@ -59,6 +58,13 @@ class Quadtree private constructor(
     private val nodeById = HashMap<Long, Node>()
 
     /**
+     * Индекс: stroke.id → текущие bounds штриха в дереве. Нужен [update], чтобы
+     * понять, изменились ли bounds штриха, не обходя узлы. Поддерживается в [insert]
+     * и [remove] синхронно с [nodeById].
+     */
+    private val idToBounds = HashMap<Long, WorldBounds>()
+
+    /**
      * Вставляет штрих в дерево.
      *
      * Штрих опускается по иерархии узлов до тех пор, пока полностью помещается в границы ребенка.
@@ -68,6 +74,7 @@ class Quadtree private constructor(
      */
     fun insert(stroke: Stroke) {
         root.insert(stroke) { id, node -> nodeById[id] = node }
+        idToBounds[stroke.id] = stroke.bounds
     }
 
     /**
@@ -80,6 +87,7 @@ class Quadtree private constructor(
      */
     fun remove(strokeId: Long) {
         val node = nodeById.remove(strokeId) ?: return
+        idToBounds.remove(strokeId)
         node.removeItem(strokeId)
     }
 
@@ -95,6 +103,50 @@ class Quadtree private constructor(
     fun query(area: WorldBounds, result: MutableList<Stroke>) {
         result.clear()
         root.query(area, result)
+    }
+
+    /**
+     * Приводит содержимое дерева в точное соответствие списку [strokes] с минимальной
+     * работой (инкрементально), в отличие от полной пересборки [build]:
+     *
+     * - штрихи, чей id отсутствует в [strokes], удаляются;
+     * - штрихи с новым id или изменившимися [Stroke.bounds] удаляются из старой
+     *   позиции и вставляются заново;
+     * - штрихи с тем же id и теми же bounds не трогаются — на undo/redo основная
+     *   масса штрихов структурно общая и не меняется, что и даёт выигрыш.
+     *
+     * Результат эквивалентен [build]([strokes]): то же множество штрихов и та же
+     * область поиска. Мутирует дерево in-place; как и [build], не потокобезопасно.
+     *
+     * @param strokes Новый полный список штрихов (id уникальны).
+     */
+    fun update(strokes: List<Stroke>) {
+        val newById = HashMap<Long, Stroke>(strokes.size)
+        for (i in strokes.indices) {
+            val s = strokes[i]
+            newById[s.id] = s
+        }
+
+        // 1. Собираем id штрихов, которых больше нет или чьи bounds изменились.
+        //    Итерируем по снимку ключей, чтобы не мутировать map во время обхода.
+        val idsToRemove = ArrayList<Long>()
+        for (id in idToBounds.keys) {
+            val updated = newById[id]
+            if (updated == null || updated.bounds != idToBounds[id]) {
+                idsToRemove.add(id)
+            }
+        }
+        for (id in idsToRemove) {
+            remove(id)
+        }
+
+        // 2. Вставляем новые и изменившиеся штрихи (уже удалённые из дерева выше).
+        for (i in strokes.indices) {
+            val s = strokes[i]
+            if (idToBounds[s.id] != s.bounds) {
+                insert(s)
+            }
+        }
     }
 
     /**

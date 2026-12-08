@@ -172,6 +172,7 @@ internal class BoardViewModel(
     val selectedStrokeIds = strokeController.selectedStrokeIds
     val selectionBounds = strokeController.selectionBounds
     val quadtree = strokeController.quadtree
+    val contentTick = strokeController.contentTick
     val hasClipboardContent = strokeController.hasClipboardContent
 
     val images = imageController.images

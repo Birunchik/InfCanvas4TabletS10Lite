@@ -288,6 +288,45 @@ class BuildGeometryTest {
         buildGeometry(stroke, Path())
     }
 
+    // ---------- highlighter: layerBounds / opaqueColor ----------
+
+    @Test
+    fun `highlighter geometry carries layerBounds and opaqueColor`() {
+        val baseSize = 10f
+        val extraPad = baseSize * 6f * 0.85f // 51.0 — совпадает с расширением effectiveBounds
+        val brush = BrushFixtures.brush(BrushType.HIGHLIGHTER, baseSize = baseSize)
+        val stroke = StrokeRealFixtures.withExplicitBounds(
+            id = 1,
+            points = StrokeRealFixtures.points(50.0 to 60.0, 70.0 to 80.0),
+            brush = brush,
+            bounds = WorldBounds(10.0, 20.0, 110.0, 120.0)
+        )
+
+        val cached = buildGeometry(stroke, Path())
+
+        val layerBounds = cached.layerBounds
+        assertNotNull("highlighter должен нести layerBounds", layerBounds)
+        assertEquals(10.0 - extraPad, layerBounds!!.left.toDouble(), EPS_BOUNDS)
+        assertEquals(20.0 - extraPad, layerBounds.top.toDouble(), EPS_BOUNDS)
+        assertEquals(110.0 + extraPad, layerBounds.right.toDouble(), EPS_BOUNDS)
+        assertEquals(120.0 + extraPad, layerBounds.bottom.toDouble(), EPS_BOUNDS)
+
+        val opaqueColor = cached.opaqueColor
+        assertNotNull("highlighter должен нести opaqueColor", opaqueColor)
+        assertEquals("opaqueColor должен быть полностью непрозрачным", 1f, opaqueColor!!.alpha, EPS_ALPHA)
+    }
+
+    @Test
+    fun `ballpoint geometry has null layerBounds and opaqueColor`() {
+        val brush = BrushFixtures.brush(BrushType.BALLPOINT, baseSize = 10f)
+        val stroke = StrokeRealFixtures.created(1, 10.0 to 10.0, 90.0 to 90.0, brush = brush)
+
+        val cached = buildGeometry(stroke, Path())
+
+        assertNull("ballpoint не должен нести layerBounds", cached.layerBounds)
+        assertNull("ballpoint не должен нести opaqueColor", cached.opaqueColor)
+    }
+
     private companion object {
         const val EPS = 1e-4f
         const val EPS_BOUNDS = 1e-3

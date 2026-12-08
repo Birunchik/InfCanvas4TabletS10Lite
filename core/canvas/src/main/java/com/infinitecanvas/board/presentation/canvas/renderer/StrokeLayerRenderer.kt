@@ -6,6 +6,23 @@ import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
 
+// Бюджет отрисовываемых штрихов на кадр. При превышении порог minScreenSizePx растёт
+// линейно, ограничивая число drawPath и пересборок Path при отдалении. Замер на доске
+// «1» (3208 штрихов) показал 94.7% тормозящих кадров именно из-за числа команд отрисовки.
+internal const val MAX_STROKES_PER_FRAME = 1500
+
+// Адаптивный порог видимости штриха: пока видимых штрихов не больше бюджета, рисуем
+// по базовому порогу (суб-пиксельные отбрасываются); сверх бюджета порог растёт
+// линейно, и рисуются только самые крупные штрихи — работа на кадр ограничена сверху.
+internal fun adaptiveMinScreenSizePx(
+    visibleCount: Int,
+    budget: Int = MAX_STROKES_PER_FRAME,
+    baseSizePx: Float = 1f
+): Float {
+    if (visibleCount <= budget) return baseSizePx
+    return baseSizePx * visibleCount / budget
+}
+
 // Два прохода, highlighters первыми: они полупрозрачные и должны лежать под остальными,
 // порядок задаёт тип кисти, а не id.
 internal fun DrawScope.drawStrokeLayers(
@@ -20,11 +37,16 @@ internal fun DrawScope.drawStrokeLayers(
     minScreenSizePx: Float = 1.0f
 ) {
     // LOD: при сильном отдалении штрих становится суб-пиксельным (невидимым) — пропускаем,
-    // чтобы не гонять тысячи drawPath/saveLayer на кадр при панорамировании.
+    // чтобы не гонять тысячи drawPath/saveLayer на кадр при панорамировании. Порог
+    // адаптивно поднимается, когда видимых штрихов больше бюджета на кадр.
+    val effectiveMinSizePx = adaptiveMinScreenSizePx(
+        visibleCount = visibleStrokes.size,
+        baseSizePx = minScreenSizePx
+    )
     fun isVisible(stroke: Stroke): Boolean {
         val w = stroke.bounds.width.toFloat() * scale
         val h = stroke.bounds.height.toFloat() * scale
-        return w >= minScreenSizePx || h >= minScreenSizePx
+        return w >= effectiveMinSizePx || h >= effectiveMinSizePx
     }
 
     if (!isDraggingNow) {

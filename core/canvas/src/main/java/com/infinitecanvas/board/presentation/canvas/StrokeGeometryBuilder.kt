@@ -1,6 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import com.infinitecanvas.board.domain.model.BrushType
@@ -53,15 +54,24 @@ internal fun buildGeometry(
             targetPath.lineTo(p.x.toFloat() + 0.5f, p.y.toFloat())
             applyChiselForwardTransform(targetPath)
             return CachedStrokeGeometry(
+                sourceBounds = stroke.bounds,
                 bounds = effectiveBounds,
                 path = targetPath,
                 color = strokeColor,
                 isHighlighter = true,
                 strokeWidth = effectiveWidth,
-                brushType = brush.type
+                brushType = brush.type,
+                layerBounds = Rect(
+                    effectiveBounds.minX.toFloat(),
+                    effectiveBounds.minY.toFloat(),
+                    effectiveBounds.maxX.toFloat(),
+                    effectiveBounds.maxY.toFloat()
+                ),
+                opaqueColor = strokeColor.copy(alpha = 1f)
             )
         }
         return CachedStrokeGeometry(
+            sourceBounds = stroke.bounds,
             bounds = effectiveBounds,
             path = targetPath,
             color = strokeColor,
@@ -85,12 +95,20 @@ internal fun buildGeometry(
                 buildSmoothQuadraticPathFromArrays(sx, sy, n, targetPath)
                 applyChiselForwardTransform(targetPath)
                 CachedStrokeGeometry(
+                    sourceBounds = stroke.bounds,
                     bounds = effectiveBounds,
                     path = targetPath,
                     color = strokeColor,
                     isHighlighter = true,
                     strokeWidth = effectiveWidth,
-                    brushType = brush.type
+                    brushType = brush.type,
+                    layerBounds = Rect(
+                        effectiveBounds.minX.toFloat(),
+                        effectiveBounds.minY.toFloat(),
+                        effectiveBounds.maxX.toFloat(),
+                        effectiveBounds.maxY.toFloat()
+                    ),
+                    opaqueColor = strokeColor.copy(alpha = 1f)
                 )
             }
 
@@ -102,6 +120,7 @@ internal fun buildGeometry(
                 }
                 val width = brush.calculateWidth(pressureSum / n)
                 CachedStrokeGeometry(
+                    sourceBounds = stroke.bounds,
                     bounds = effectiveBounds,
                     path = targetPath,
                     color = strokeColor,

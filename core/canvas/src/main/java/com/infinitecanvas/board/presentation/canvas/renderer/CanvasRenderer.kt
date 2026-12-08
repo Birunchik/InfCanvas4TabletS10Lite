@@ -2,7 +2,6 @@ package com.infinitecanvas.board.presentation.canvas.renderer
 
 import android.graphics.Matrix
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -14,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import com.infinitecanvas.board.presentation.canvas.CachedStrokeGeometry
 import com.infinitecanvas.board.domain.model.BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG
+import java.util.concurrent.ConcurrentHashMap
 
 // Общий Paint для saveLayer: его alpha мутируется перед каждым highlighter'ом,
 // поэтому опираться на это поле между вызовами нельзя.
@@ -35,7 +35,9 @@ internal fun applyChiselForwardTransform(path: Path) {
 
 // --- Кэш для обычных Stroke (спасает от аллокаций Paint на каждый кадр) ---
 // Ключ — ширина: она своя у каждого штриха, поэтому HashMap, а не одно поле.
-private val strokeCache = HashMap<Float, Stroke>()
+// ConcurrentHashMap: getOrPut вызывается и из фоновой генерации растра
+// (BoardRasterCache), и из draw-фазы векторной отрисовки — нужен потокобезопасный доступ.
+private val strokeCache = ConcurrentHashMap<Float, Stroke>()
 
 private fun getStroke(width: Float): Stroke {
     return strokeCache.getOrPut(width) {
@@ -56,13 +58,10 @@ internal fun DrawScope.drawCachedGeometry(geom: CachedStrokeGeometry) {
     }
 
     if (geom.isHighlighter) {
-        val layerBounds = Rect(
-            left = geom.bounds.minX.toFloat(),
-            top = geom.bounds.minY.toFloat(),
-            right = geom.bounds.maxX.toFloat(),
-            bottom = geom.bounds.maxY.toFloat()
-        )
-        val opaqueColor = geom.color.copy(alpha = 1f)
+        // Rect и непрозрачный цвет предвычислены в buildGeometry (инвариант:
+        // в draw-фазе аллокации запрещены), здесь только чтение из кэша.
+        val layerBounds = geom.layerBounds!!
+        val opaqueColor = geom.opaqueColor!!
         highlighterLayerPaint.alpha = geom.color.alpha
 
         // saveLayer на каждый highlighter дорог (отдельный слой), но без него полупрозрачный штрих

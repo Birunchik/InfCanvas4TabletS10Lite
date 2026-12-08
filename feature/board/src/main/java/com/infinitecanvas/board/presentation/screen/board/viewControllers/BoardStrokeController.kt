@@ -41,11 +41,17 @@ internal class BoardStrokeController(
     private val _selectionBounds = MutableStateFlow<WorldBounds?>(null)
     val selectionBounds: StateFlow<WorldBounds?> = _selectionBounds.asStateFlow()
 
-    // Мутабельный quadtree: insert/remove обновляют in-place, StateFlow не эмитит
+    // Мутабельный quadtree: insert/remove/update обновляют in-place, StateFlow не эмитит
     // на мутациях (тот же instance по ==). Эмитит только при замене instance
-    // (undo/redo, setInitialStrokes) — чтобы UI перерисовал с новым деревом.
+    // (setInitialStrokes). undo/redo идёт через in-place update и сигналит перерисовку
+    // отдельным тиком (contentTick ниже).
     private val _quadtree = MutableStateFlow(Quadtree.build(emptyList()))
     val quadtree: StateFlow<Quadtree> = _quadtree.asStateFlow()
+
+    // Версия контента штрихов: инкрементится при undo/redo (in-place update quadtree),
+    // чтобы Canvas перерисовался — иначе StateFlow не эмитит и штрих остался бы виден.
+    private val _contentTick = MutableStateFlow(0)
+    val contentTick: StateFlow<Int> = _contentTick.asStateFlow()
 
     private val _clipboardStrokes = MutableStateFlow<List<Stroke>>(emptyList())
     val hasClipboardContent: StateFlow<Boolean> = _clipboardStrokes
@@ -108,7 +114,8 @@ internal class BoardStrokeController(
     fun restoreStrokes(strokes: PersistentList<Stroke>) {
         _strokes.value = strokes
         invalidateBoundsIndex()
-        _quadtree.value = Quadtree.build(strokes)
+        _quadtree.value.update(strokes)  // in-place, инкрементально: трогает только изменившиеся штрихи
+        _contentTick.value++  // явно сигналим перерисовку (in-place update не эмитит quadtree StateFlow)
     }
 
     /** Восстанавливает выделение из снапшота истории. */

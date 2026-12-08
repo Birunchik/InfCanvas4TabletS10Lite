@@ -5,11 +5,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.CanvasTool
@@ -29,6 +33,12 @@ import com.infinitecanvas.board.presentation.canvas.renderer.drawStrokeLayers
 import com.infinitecanvas.board.presentation.canvas.renderer.drawUnpinnedImages
 import com.infinitecanvas.board.presentation.canvas.renderer.rememberCanvasRenderState
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+// Порог масштаба, ниже которого доска рисуется растровым слоем (один drawImage)
+// вместо тысяч векторных штрихов. Ниже ~0.3 вся/почти вся доска помещается на экран,
+// и поштучная отрисовка штрихов упирается в CPU (замер: >90% тормозящих кадров).
+private const val RASTER_SCALE_THRESHOLD = 0.3
 
 /**
  * Весь холст — один Canvas: слои рисуются вручную в фиксированном порядке,
@@ -43,6 +53,8 @@ fun InfiniteCanvasView(
     selectedImageId: Long?,
     imageCache: BoardImageCache,
     imageLoadTick: Int = 0,
+    contentTick: Int = 0,
+    allStrokes: List<Stroke> = emptyList(),
     activeTool: CanvasTool,
     activeBrush: Brush,
     selectedStrokeIds: Set<Long>,
@@ -81,6 +93,8 @@ fun InfiniteCanvasView(
 ) {
     val renderState = rememberCanvasRenderState()
     val interactionState = rememberCanvasInteractionState()
+    val rasterScope = rememberCoroutineScope()
+    val rasterCache = remember { BoardRasterCache(rasterScope) }
 
     val gestureHandler = rememberCanvasGestureHandler(
         viewportState = viewportState,
@@ -132,6 +146,12 @@ fun InfiniteCanvasView(
         // Читаем imageLoadTick: Canvas перерисуется после подгрузки битмапов.
         @Suppress("UNUSED_EXPRESSION")
         imageLoadTick
+        // Читаем contentTick: Canvas перерисуется после undo/redo штрихов (in-place update quadtree).
+        @Suppress("UNUSED_EXPRESSION")
+        contentTick
+        // Читаем rasterCache.version: Canvas перерисуется после фоновой генерации растра.
+        @Suppress("UNUSED_EXPRESSION")
+        rasterCache.version
 
         val canvasWidth = size.width
         val canvasHeight = size.height
@@ -200,17 +220,40 @@ fun InfiniteCanvasView(
                 worldBottom = worldBottom
             )
 
-            // 3. Штрихи (highlighters → ручки/перья, с драгом выделенных)
-            drawStrokeLayers(
-                visibleStrokes = renderState.visibleStrokesBuffer,
-                selectedStrokeIds = selectedStrokeIds,
-                isDraggingNow = isDraggingNow,
-                selectionDragDx = gestureHandler.selectionDragDx,
-                selectionDragDy = gestureHandler.selectionDragDy,
-                pathCache = renderState.pathCache,
-                draggedStrokesBuffer = renderState.draggedStrokesBuffer,
-                scale = viewportState.scale.toFloat()
-            )
+            // 3. Штрихи: при сильном отдалении — растровый слой (один drawImage),
+            // иначе — поштучная векторная отрисовка. Пока растр собирается в фоне,
+            // рисуем вектор (медленнее, но кадр не пустой).
+            val raster = if (viewportState.scale < RASTER_SCALE_THRESHOLD) {
+                rasterCache.rasterFor(allStrokes, viewportState.scale)
+            } else {
+                null
+            }
+            if (raster != null) {
+                drawImage(
+                    image = raster.image,
+                    srcOffset = IntOffset(0, 0),
+                    srcSize = IntSize(raster.image.width, raster.image.height),
+                    dstOffset = IntOffset(
+                        raster.bounds.minX.roundToInt(),
+                        raster.bounds.minY.roundToInt()
+                    ),
+                    dstSize = IntSize(
+                        raster.bounds.width.roundToInt().coerceAtLeast(1),
+                        raster.bounds.height.roundToInt().coerceAtLeast(1)
+                    )
+                )
+            } else {
+                drawStrokeLayers(
+                    visibleStrokes = renderState.visibleStrokesBuffer,
+                    selectedStrokeIds = selectedStrokeIds,
+                    isDraggingNow = isDraggingNow,
+                    selectionDragDx = gestureHandler.selectionDragDx,
+                    selectionDragDy = gestureHandler.selectionDragDy,
+                    pathCache = renderState.pathCache,
+                    draggedStrokesBuffer = renderState.draggedStrokesBuffer,
+                    scale = viewportState.scale.toFloat()
+                )
+            }
 
             // 4. Активный (рисуемый сейчас) штрих
             // До коммита его нет в quadtree, поэтому он не попадает в visibleStrokesBuffer

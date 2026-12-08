@@ -65,6 +65,33 @@ class StrokeGeometryCacheTest {
     }
 
     @Test
+    fun `getOrBuild hits cache for highlighter`() {
+        val cache = StrokeGeometryCache()
+        val brush = BrushFixtures.brush(BrushType.HIGHLIGHTER, baseSize = 10f)
+        val s = StrokeRealFixtures.created(1, 0.0 to 0.0, 10.0 to 10.0, brush = brush)
+
+        val g1 = cache.getOrBuild(s)
+        val g2 = cache.getOrBuild(s)
+
+        // У highlighter'а `bounds` расширен (effectiveBounds), поэтому валидность обязана
+        // проверяться по sourceBounds, иначе кэш промахивался бы каждый кадр.
+        assertSame("highlighter должен попадать в кэш по исходным bounds", g1, g2)
+    }
+
+    @Test
+    fun `getOrBuild rebuilds highlighter when bounds changed`() {
+        val cache = StrokeGeometryCache()
+        val brush = BrushFixtures.brush(BrushType.HIGHLIGHTER, baseSize = 10f)
+        val s = StrokeRealFixtures.created(1, 0.0 to 0.0, 10.0 to 10.0, brush = brush)
+        val g1 = cache.getOrBuild(s)
+
+        val sMoved = s.copy(bounds = WorldBounds(100.0, 100.0, 200.0, 200.0))
+        val g2 = cache.getOrBuild(sMoved)
+
+        assertNotSame("смена bounds highlighter → пересборка", g1, g2)
+    }
+
+    @Test
     fun `getOrBuild different ids produce independent entries`() {
         val cache = StrokeGeometryCache()
         val g1 = cache.getOrBuild(twoPointStroke(1))

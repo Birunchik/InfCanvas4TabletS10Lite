@@ -26,6 +26,10 @@ internal fun CanvasLayer(
     val activeBrush by viewModel.activeBrush.collectAsState()
     val selectedStrokeIds by viewModel.selectedStrokeIds.collectAsState()
 
+    // Полный список штрихов — вход для растрового LOD-слоя (при отдалении доска
+    // рисуется одним битмапом вместо тысяч векторных штрихов).
+    val strokes by viewModel.strokes.collectAsState()
+
     // Добавляем подписки для новых параметров
     val selectionBounds by viewModel.selectionBounds.collectAsState()
     val quadtree by viewModel.quadtree.collectAsState()
@@ -33,6 +37,7 @@ internal fun CanvasLayer(
     val cropImageId by viewModel.cropImageId.collectAsState()
     val cropInnerRect by viewModel.cropInnerRect.collectAsState()
     val airSelectDeleteEnabled by viewModel.airSelectDeleteEnabled.collectAsState()
+    val contentTick by viewModel.contentTick.collectAsState()
 
     // Bitmap — тяжёлый и не immutable объект, его нельзя класть в StateFlow, поэтому
     // кэш лишь инкрементит тик: Canvas перерисуется, когда картинка догрузится.
@@ -61,6 +66,8 @@ internal fun CanvasLayer(
         selectedStrokeIds = selectedStrokeIds,
         selectionBounds = selectionBounds,
         quadtree = quadtree,
+        contentTick = contentTick,
+        allStrokes = strokes,
         cropMode = cropMode,
         cropImageId = cropImageId,
         cropInnerRect = cropInnerRect,

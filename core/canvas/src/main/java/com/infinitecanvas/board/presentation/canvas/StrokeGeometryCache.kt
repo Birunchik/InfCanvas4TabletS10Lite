@@ -2,6 +2,7 @@ package com.infinitecanvas.board.presentation.canvas
 
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import com.infinitecanvas.board.domain.model.BrushType
@@ -13,6 +14,10 @@ import com.infinitecanvas.board.domain.model.WorldBounds
 private const val MAX_GEOMETRY_CACHE_ENTRIES = 1500
 
 internal class CachedStrokeGeometry(
+    // Исходные bounds штриха — ключ валидности кэша. У highlighter'а `bounds` расширен
+    // (effectiveBounds = stroke.bounds ± pad), поэтому сравнивать по `bounds` нельзя:
+    // запись никогда не совпадала бы с stroke.bounds, и кэш промахивался бы каждый кадр.
+    val sourceBounds: WorldBounds,
     val bounds: WorldBounds,
     val path: Path,
     val color: Color,
@@ -20,7 +25,11 @@ internal class CachedStrokeGeometry(
     val strokeWidth: Float = 0f,
     val singleDotCenter: Offset? = null,
     val singleDotRadius: Float = 0f,
-    val brushType: BrushType? = null
+    val brushType: BrushType? = null,
+    // Предвычисленные для highlighter данные (иначе Rect/Color аллоцировались бы на
+    // каждый кадр в drawCachedGeometry — нарушение инварианта «без аллокаций в draw-фазе»).
+    val layerBounds: Rect? = null,
+    val opaqueColor: Color? = null
 )
 
 /**
@@ -37,7 +46,7 @@ internal class StrokeGeometryCache {
 
     fun getOrBuild(stroke: Stroke): CachedStrokeGeometry {
         val existing = cache[stroke.id]
-        if (existing != null && existing.bounds == stroke.bounds) {
+        if (existing != null && existing.sourceBounds == stroke.bounds) {
             return existing
         }
 
@@ -61,6 +70,7 @@ internal class StrokeGeometryCache {
 
         for (id in ids) {
             val existing = cache[id] ?: continue
+            val shiftedSourceBounds = shiftBounds(existing.sourceBounds, dx, dy)
             val shiftedBounds = shiftBounds(existing.bounds, dx, dy)
             val shiftedDot = existing.singleDotCenter?.plus(offset)
 
@@ -69,6 +79,7 @@ internal class StrokeGeometryCache {
             }
 
             cache[id] = CachedStrokeGeometry(
+                sourceBounds = shiftedSourceBounds,
                 bounds = shiftedBounds,
                 path = existing.path,
                 color = existing.color,
@@ -76,7 +87,9 @@ internal class StrokeGeometryCache {
                 strokeWidth = existing.strokeWidth,
                 singleDotCenter = shiftedDot,
                 singleDotRadius = existing.singleDotRadius,
-                brushType = existing.brushType
+                brushType = existing.brushType,
+                layerBounds = existing.layerBounds?.translate(offset),
+                opaqueColor = existing.opaqueColor
             )
         }
     }

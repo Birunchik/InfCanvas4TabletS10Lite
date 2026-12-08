@@ -20,6 +20,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -30,6 +32,7 @@ import com.infinitecanvas.board.presentation.screen.board.huds.BoardBottomHud
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardHeaderBar
 import com.infinitecanvas.board.presentation.screen.board.huds.BoardTopBar
 import com.infinitecanvas.board.presentation.screen.board.huds.CanvasLayer
+import kotlin.math.roundToInt
 
 // Экран — «склейка» ViewModel и HUD: собственного состояния не хранит, поэтому
 // поворот экрана не сбрасывает инструмент и выделение.
@@ -105,30 +108,43 @@ internal fun BoardScreen(
                     .windowInsetsPadding(WindowInsets.statusBars)
             )
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                BoardTopBar(
-                    selectedPresetIndex = selectedPresetIndex,
-                    activeTool = activeTool,
-                    activeBrush = activeBrush,
-                    canUndo = canUndo,
-                    canRedo = canRedo,
-                    presetColors = presetColors,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 40.dp),
-                    onSelectBrushType = { viewModel.selectBrushType(it) },
-                    onSelectEraser = { viewModel.selectEraser() },
-                    onSelectLasso = { viewModel.selectLassoTool() },
-                    onUndo = { viewModel.undo() },
-                    onRedo = { viewModel.redo() },
-                    onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },
-                    onSelectColor = { viewModel.selectColor(it) },
-                    onSelectPresetIndex = { viewModel.selectPresetIndex(it) },
-                    onRemovePresetColor = { viewModel.removePresetColor(it) },
-                    onUpdatePresetColor = { index, color -> viewModel.updatePresetColorAt(index, color) },
-                    onPinColor = { viewModel.pinCurrentColor(it) }
-                )
+            // Панель инструментов — вплотную под шапкой, на всю ширину экрана,
+            // поэтому здесь, в Column, а не поверх холста.
+            BoardTopBar(
+                selectedPresetIndex = selectedPresetIndex,
+                activeTool = activeTool,
+                activeBrush = activeBrush,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                presetColors = presetColors,
+                modifier = Modifier.fillMaxWidth(),
+                onSelectBrushType = { viewModel.selectBrushType(it) },
+                onSelectEraser = { viewModel.selectEraser() },
+                onSelectLasso = { viewModel.selectLassoTool() },
+                onUndo = { viewModel.undo() },
+                onRedo = { viewModel.redo() },
+                onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },
+                onSelectColor = { viewModel.selectColor(it) },
+                onSelectPresetIndex = { viewModel.selectPresetIndex(it) },
+                onRemovePresetColor = { viewModel.removePresetColor(it) },
+                onUpdatePresetColor = { index, color -> viewModel.updatePresetColorAt(index, color) },
+                onPinColor = { viewModel.pinCurrentColor(it) }
+            )
 
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    // Верх холста (fillMaxSize) перекрыт шапкой и тулбаром: сообщаем
+                    // ViewModel высоту перекрытия, чтобы минимальный зум вписывал
+                    // доску именно в видимую область. Координата берётся в Column,
+                    // у которой начало совпадает с началом холста.
+                    .onGloballyPositioned { coordinates ->
+                        viewModel.updateCanvasVisibleTop(
+                            coordinates.positionInParent().y.roundToInt()
+                        )
+                    }
+            ) {
                 BoardBottomHud(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

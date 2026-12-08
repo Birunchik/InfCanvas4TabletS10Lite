@@ -111,7 +111,8 @@ internal class BoardViewModel(
     }
 
     private val viewportController = BoardViewportController(
-        onViewportChanged = { scheduleAutoSave(regenerateThumbnail = false) }
+        onViewportChanged = { scheduleAutoSave(regenerateThumbnail = false) },
+        contentBounds = { contentWorldBounds() }
     )
 
     // onBeforeMutation вызывается ДО любой undoable-мутации и кладёт снимок «до» в
@@ -354,12 +355,53 @@ internal class BoardViewModel(
         }
     }
 
+    // Границы всего содержимого доски в world-координатах — вход для динамического
+    // минимума зума. Штрихи приходят из кэшированного объединения контроллера,
+    // картинки добавляем здесь: их обычно немного. Pinned-картинки пропускаем —
+    // их bounds хранятся в экранных px и от масштаба холста не зависят.
+    private fun contentWorldBounds(): WorldBounds? {
+        var minX = Double.POSITIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        var found = false
+
+        val strokesBounds = strokeController.allStrokesBounds()
+        if (strokesBounds != null) {
+            minX = strokesBounds.minX
+            minY = strokesBounds.minY
+            maxX = strokesBounds.maxX
+            maxY = strokesBounds.maxY
+            found = true
+        }
+
+        for (image in imageController.images.value) {
+            if (image.isPinned) continue
+            val b = image.bounds
+            if (b.minX < minX) minX = b.minX
+            if (b.minY < minY) minY = b.minY
+            if (b.maxX > maxX) maxX = b.maxX
+            if (b.maxY > maxY) maxY = b.maxY
+            found = true
+        }
+
+        return if (found) {
+            WorldBounds(minX = minX, minY = minY, maxX = maxX, maxY = maxY)
+        } else {
+            null
+        }
+    }
+
     // Размер и кламп идут парой: controller запоминает размер экрана (нужен вставке
     // картинок и отпину), а pinned-картинки сразу вписываются в новые границы.
     fun updateCanvasViewportSize(widthPx: Int, heightPx: Int) {
         viewportController.updateCanvasSize(widthPx, heightPx)
         imageController.clampPinnedImagesToViewport(widthPx, heightPx)
     }
+
+    // Верх canvas скрыт шапкой и тулбаром. Для минимального зума («вся доска видна»)
+    // учитываем только реально видимую часть экрана, а не весь fillMaxSize-холст.
+    fun updateCanvasVisibleTop(topPx: Int) = viewportController.updateVisibleTop(topPx)
 
     fun onTransform(panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) =
         viewportController.onTransform(panX, panY, zoom, centroidX, centroidY)

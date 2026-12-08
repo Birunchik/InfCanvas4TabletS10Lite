@@ -2,9 +2,11 @@ package com.infinitecanvas.board.presentation.screen.board.huds
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -13,15 +15,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +46,8 @@ import com.infinitecanvas.feature.board.R
 
 @Composable
 // Панель stateless: инструмент и цвет приходят из StateFlow, действия — колбэками;
-// локальный remember здесь разошёлся бы с ViewModel.
+// локальный remember здесь разошёлся бы с ViewModel. Исключение — открытое меню
+// инструмента: это эфемерное UI-состояние, которого нет в модели экрана.
 internal fun BoardTopBar(
     activeTool: CanvasTool,
     activeBrush: Brush,
@@ -59,83 +70,79 @@ internal fun BoardTopBar(
 ) {
     Surface(
         modifier = modifier,
-        // Закругления только снизу: верх прижат к верхней панели (adjustment 4).
-        shape = RoundedCornerShape(
-            topStart = 0.dp,
-            topEnd = 0.dp,
-            bottomStart = 16.dp,
-            bottomEnd = 16.dp
-        ),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        // Полоса прижата к шапке: без скруглений, на всю ширину и чуть светлее её.
+        color = toolbarContainerColor(),
         tonalElevation = 3.dp
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BrushSelector(
-                activeTool = activeTool,
-                activeBrush = activeBrush,
-                onSelectBrushType = onSelectBrushType
-            )
-
-            ToolbarDivider()
-
-            ColorPickerSection(
-                selectedPresetIndex = selectedPresetIndex,
-                activeBrushColor = activeBrush.colorArgb,
-                presetColors = presetColors,
-                onSelectColor = onSelectColor,
-                onSelectPresetIndex = onSelectPresetIndex,
-                onRemovePresetColor = onRemovePresetColor,
-                onUpdatePresetColor = onUpdatePresetColor,
-                onPinColor = onPinColor
-            )
-
-            ToolbarDivider()
-
-            BrushSizeSlider(
-                currentSize = activeBrush.baseSize,
-                onSizeChanged = onSetBrushSize
-            )
-
-            ToolbarDivider()
-
-            ToolIconToggle(
-                checked = activeTool == CanvasTool.ERASER,
-                onCheckedChange = onSelectEraser,
-                iconRes = R.drawable.ink_eraser,
-                contentDescription = stringResource(R.string.tool_eraser)
-            )
-
-            ToolIconToggle(
-                checked = activeTool == CanvasTool.LASSO,
-                onCheckedChange = onSelectLasso,
-                iconRes = R.drawable.lasso_select,
-                contentDescription = stringResource(R.string.tool_lasso)
-            )
-
-            IconButton(
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        // Меньший минимум интерактивных элементов (40 вместо 48) — панель ниже,
+        // при этом кнопки остаются крупными для пера и пальца.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Undo,
-                    contentDescription = stringResource(R.string.action_undo)
+                BrushSelector(
+                    activeTool = activeTool,
+                    activeBrush = activeBrush,
+                    onSelectBrushType = onSelectBrushType
                 )
-            }
 
-            IconButton(
-                onClick = onRedo,
-                enabled = canRedo,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Redo,
-                    contentDescription = stringResource(R.string.action_redo)
+                ToolbarDivider()
+
+                ColorPickerSection(
+                    selectedPresetIndex = selectedPresetIndex,
+                    activeBrushColor = activeBrush.colorArgb,
+                    presetColors = presetColors,
+                    onSelectColor = onSelectColor,
+                    onSelectPresetIndex = onSelectPresetIndex,
+                    onRemovePresetColor = onRemovePresetColor,
+                    onUpdatePresetColor = onUpdatePresetColor,
+                    onPinColor = onPinColor
                 )
+
+                ToolbarDivider()
+
+                BrushSizeSlider(
+                    currentSize = activeBrush.baseSize,
+                    onSizeChanged = onSetBrushSize
+                )
+
+                ToolbarDivider()
+
+                ToolIconToggle(
+                    checked = activeTool == CanvasTool.ERASER,
+                    onCheckedChange = onSelectEraser,
+                    iconRes = R.drawable.ink_eraser,
+                    contentDescription = stringResource(R.string.tool_eraser),
+                    menuTitleRes = R.string.tool_eraser,
+                    menuItemRes = ERASER_MENU_ITEMS
+                )
+
+                ToolIconToggle(
+                    checked = activeTool == CanvasTool.LASSO,
+                    onCheckedChange = onSelectLasso,
+                    iconRes = R.drawable.lasso_select,
+                    contentDescription = stringResource(R.string.tool_lasso),
+                    menuTitleRes = R.string.tool_lasso,
+                    menuItemRes = LASSO_MENU_ITEMS
+                )
+
+                IconButton(onClick = onUndo, enabled = canUndo) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = stringResource(R.string.action_undo)
+                    )
+                }
+
+                IconButton(onClick = onRedo, enabled = canRedo) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = stringResource(R.string.action_redo)
+                    )
+                }
             }
         }
     }
@@ -160,18 +167,15 @@ private fun BrushSelector(
     activeBrush: Brush,
     onSelectBrushType: (BrushType) -> Unit
 ) {
-    val brushes: List<BrushSpec> = listOf(
-        BrushSpec(BrushType.BALLPOINT, R.drawable.stylus_pen, R.string.brush_ballpoint),
-        BrushSpec(BrushType.HIGHLIGHTER, R.drawable.stylus_highlighter, R.string.brush_highlighter)
-    )
-
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        brushes.forEach { spec ->
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        BRUSH_SPECS.forEach { spec ->
             ToolIconToggle(
                 checked = activeTool == CanvasTool.BRUSH && activeBrush.type == spec.type,
                 onCheckedChange = { onSelectBrushType(spec.type) },
                 iconRes = spec.iconRes,
-                contentDescription = stringResource(spec.labelRes)
+                contentDescription = stringResource(spec.labelRes),
+                menuTitleRes = spec.labelRes,
+                menuItemRes = spec.menuItemRes
             )
         }
     }
@@ -180,35 +184,106 @@ private fun BrushSelector(
 private data class BrushSpec(
     val type: BrushType,
     val iconRes: Int,
-    val labelRes: Int
+    val labelRes: Int,
+    val menuItemRes: List<Int>
+)
+
+// Пункты меню инструментов пока без функционала: меню открывается, а действия
+// (толщина, прозрачность, режимы ластика/лассо) подключим отдельной задачей.
+private val BRUSH_SPECS = listOf(
+    BrushSpec(
+        type = BrushType.BALLPOINT,
+        iconRes = R.drawable.stylus_pen,
+        labelRes = R.string.brush_ballpoint,
+        menuItemRes = listOf(R.string.brush_menu_width, R.string.brush_menu_tilt)
+    ),
+    BrushSpec(
+        type = BrushType.HIGHLIGHTER,
+        iconRes = R.drawable.stylus_highlighter,
+        labelRes = R.string.brush_highlighter,
+        menuItemRes = listOf(R.string.brush_menu_width, R.string.brush_menu_opacity)
+    )
+)
+
+private val ERASER_MENU_ITEMS = listOf(
+    R.string.eraser_menu_size,
+    R.string.eraser_menu_scribble
+)
+
+private val LASSO_MENU_ITEMS = listOf(
+    R.string.lasso_menu_fill,
+    R.string.lasso_menu_additive
 )
 
 @Composable
 // Общий «тумблер-иконка» для всех инструментов: единый размер, скругление и
 // фон выбранного состояния — чтобы кисти, ластик и лассо выглядели одинаково.
+// Нажатие на уже выбранный инструмент открывает его меню, а не переключает его повторно.
 private fun ToolIconToggle(
     checked: Boolean,
     onCheckedChange: () -> Unit,
     iconRes: Int,
     contentDescription: String,
+    menuTitleRes: Int,
+    menuItemRes: List<Int>,
     modifier: Modifier = Modifier
 ) {
-    IconToggleButton(
-        checked = checked,
-        onCheckedChange = { onCheckedChange() },
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (checked) MaterialTheme.colorScheme.secondaryContainer
-                else Color.Transparent
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    // Box — якорь DropdownMenu: меню раскрывается под кнопкой инструмента.
+    Box {
+        IconToggleButton(
+            checked = checked,
+            onCheckedChange = {
+                if (checked) menuExpanded = true else onCheckedChange()
+            },
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (checked) MaterialTheme.colorScheme.secondaryContainer
+                    else Color.Transparent
+                )
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = contentDescription,
+                tint = if (checked) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant
             )
-    ) {
-        Icon(
-            painter = painterResource(id = iconRes),
-            contentDescription = contentDescription,
-            tint = if (checked) MaterialTheme.colorScheme.onSecondaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            ToolMenuContent(
+                titleRes = menuTitleRes,
+                itemRes = menuItemRes,
+                onItemClick = { menuExpanded = false }
+            )
+        }
+    }
+}
+
+@Composable
+// Меню инструмента: заголовок с именем инструмента и его настройки.
+// Пункты пока не выполняют действий — это заготовка под будущие настройки.
+private fun ToolMenuContent(
+    titleRes: Int,
+    itemRes: List<Int>,
+    onItemClick: () -> Unit
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(
+            text = stringResource(titleRes),
+            style = MaterialTheme.typography.titleSmall
+        )
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    itemRes.forEach { res ->
+        DropdownMenuItem(
+            text = { Text(stringResource(res)) },
+            onClick = onItemClick
         )
     }
 }

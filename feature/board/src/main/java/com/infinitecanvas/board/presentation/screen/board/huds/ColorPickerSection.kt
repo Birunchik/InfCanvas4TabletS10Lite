@@ -1,5 +1,7 @@
 package com.infinitecanvas.board.presentation.screen.board.huds
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -66,6 +69,19 @@ internal fun ColorPickerSection(
 
     // scrollState нужен, чтобы показать «размытие» на краях только при переполнении.
     val scrollState = rememberScrollState()
+
+    // Затухание краёв не появляется/исчезает скачком (например, когда лента только-только
+    // переполнилась): анимируем альфу к цели, а сами градиенты рисуем всегда.
+    val startFadeAlpha by animateFloatAsState(
+        targetValue = paletteStartFadeTarget(scrollState.value),
+        animationSpec = tween(durationMillis = 220),
+        label = "paletteStartFade"
+    )
+    val endFadeAlpha by animateFloatAsState(
+        targetValue = paletteEndFadeTarget(scrollState.value, scrollState.maxValue),
+        animationSpec = tween(durationMillis = 220),
+        label = "paletteEndFade"
+    )
 
     Box {
         Row(
@@ -126,27 +142,24 @@ internal fun ColorPickerSection(
                 // Когда цвет полностью виден (крайний), размытия нет (adjustment).
                 // Высота фиксирована (28.dp = выбранный кружок): fillMaxHeight здесь
                 // растянул бы ленту на всю высоту экрана (родитель — Row с unbounded height).
-                if (scrollState.maxValue > 0) {
-                    val fadeColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    if (scrollState.value > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .width(18.dp)
-                                .height(28.dp)
-                                .background(Brush.horizontalGradient(listOf(fadeColor, Color.Transparent)))
-                        )
-                    }
-                    if (scrollState.value < scrollState.maxValue) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .width(18.dp)
-                                .height(28.dp)
-                                .background(Brush.horizontalGradient(listOf(Color.Transparent, fadeColor)))
-                        )
-                    }
-                }
+                // Фон панели инструментов, а не шапки: край ленты растворяется в нём.
+                val fadeColor = toolbarContainerColor()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(18.dp)
+                        .height(28.dp)
+                        .graphicsLayer { alpha = startFadeAlpha }
+                        .background(Brush.horizontalGradient(listOf(fadeColor, Color.Transparent)))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(18.dp)
+                        .height(28.dp)
+                        .graphicsLayer { alpha = endFadeAlpha }
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, fadeColor)))
+                )
             }
 
             IconButton(
@@ -238,3 +251,11 @@ internal fun ColorPickerSection(
         }
     }
 }
+
+// Целевая альфа затухания края ленты. Слева — как только лента прокручена от начала,
+// справа — только при переполнении и пока прокрутка не дошла до конца.
+internal fun paletteStartFadeTarget(scrollValue: Int): Float =
+    if (scrollValue > 0) 1f else 0f
+
+internal fun paletteEndFadeTarget(scrollValue: Int, scrollMax: Int): Float =
+    if (scrollMax > 0 && scrollValue < scrollMax) 1f else 0f

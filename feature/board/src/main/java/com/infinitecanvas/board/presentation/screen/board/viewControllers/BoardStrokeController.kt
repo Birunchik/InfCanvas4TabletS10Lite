@@ -77,9 +77,46 @@ internal class BoardStrokeController(
     private var boundsIndexDirty = true
     private var cachedBoundsById: Map<Long, WorldBounds>? = null
 
+    // Объединение bounds всех штрихов — вход для динамического минимального зума.
+    // Считается лениво и живёт под тем же флагом, что индекс bounds, поэтому
+    // любая мутация списка штрихов сбрасывает и его.
+    private var cachedAllBounds: WorldBounds? = null
+    private var allBoundsComputed = false
+
     private fun invalidateBoundsIndex() {
         boundsIndexDirty = true
         cachedBoundsById = null
+        cachedAllBounds = null
+        allBoundsComputed = false
+    }
+
+    /**
+     * Union bounds всех штрихов в world-координатах или null, если доска пуста.
+     * Нужен, чтобы ViewportController держал минимальный зум по содержимому.
+     */
+    fun allStrokesBounds(): WorldBounds? {
+        if (allBoundsComputed) return cachedAllBounds
+
+        val strokes = _strokes.value
+        var minX = Double.POSITIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        for (i in strokes.indices) {
+            val b = strokes[i].bounds
+            if (b.minX < minX) minX = b.minX
+            if (b.minY < minY) minY = b.minY
+            if (b.maxX > maxX) maxX = b.maxX
+            if (b.maxY > maxY) maxY = b.maxY
+        }
+
+        cachedAllBounds = if (minX <= maxX && minY <= maxY) {
+            WorldBounds(minX = minX, minY = minY, maxX = maxX, maxY = maxY)
+        } else {
+            null
+        }
+        allBoundsComputed = true
+        return cachedAllBounds
     }
 
     private fun boundsIndex(): Map<Long, WorldBounds> {

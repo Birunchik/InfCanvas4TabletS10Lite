@@ -304,6 +304,76 @@ class BoardViewModelTest {
         assertTrue("нечего сохранять — записи быть не должно", repository.saveCalls.isEmpty())
     }
 
+    // ── Динамический минимум зума ──
+
+    // Canvas в тесте — дефолт контроллера 1280×800: полезная площадь 90 % → 1152×720.
+    @Test
+    fun zoomOut_isClampedToFitOfStrokesAndUnpinnedImages() = runTest(mainDispatcherRule.testDispatcher) {
+        val image = BoardImage(
+            id = 2L,
+            fileName = "wide.png",
+            bounds = WorldBounds(0.0, 0.0, 5000.0, 4000.0)
+        )
+        repository.boardToLoad = emptyDocument().copy(images = listOf(image))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+
+        vm.onTransform(panX = 0f, panY = 0f, zoom = 0.01f, centroidX = 0f, centroidY = 0f)
+
+        // min(1152/5000 = 0.2304, 720/4000 = 0.18) — вписываем по высоте.
+        assertEquals(0.18, vm.viewportState.value.scale, 1e-9)
+    }
+
+    @Test
+    fun zoomOut_accountsForHeaderAndToolbarHeight() = runTest(mainDispatcherRule.testDispatcher) {
+        val image = BoardImage(
+            id = 2L,
+            fileName = "wide.png",
+            bounds = WorldBounds(0.0, 0.0, 5000.0, 4000.0)
+        )
+        repository.boardToLoad = emptyDocument().copy(images = listOf(image))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+
+        // Шапка + тулбар занимают 300 из 800 px: видимая высота 500, полезная 450.
+        // min(1152/5000 = 0.2304, 450/4000 = 0.1125) — вписываем по высоте.
+        vm.updateCanvasVisibleTop(300)
+        vm.onTransform(panX = 0f, panY = 0f, zoom = 0.01f, centroidX = 0f, centroidY = 0f)
+
+        assertEquals(0.1125, vm.viewportState.value.scale, 1e-9)
+    }
+
+    @Test
+    fun zoomOut_ignoresPinnedImages() = runTest(mainDispatcherRule.testDispatcher) {
+        // Pinned-картинка живёт в экранных px: её нельзя вписывать в world-фигуру.
+        // Остаётся только маленький штрих → минимум упирается в 100 %.
+        val pinned = BoardImage(
+            id = 2L,
+            fileName = "pinned.png",
+            bounds = WorldBounds(0.0, 0.0, 5000.0, 4000.0),
+            isPinned = true
+        )
+        repository.boardToLoad = emptyDocument()
+            .copy(strokes = listOf(sampleStroke(1L)), images = listOf(pinned))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+
+        vm.onTransform(panX = 0f, panY = 0f, zoom = 0.01f, centroidX = 0f, centroidY = 0f)
+
+        assertEquals(1.0, vm.viewportState.value.scale, 1e-9)
+    }
+
+    @Test
+    fun zoomIn_isClampedToFourHundredPercent() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+
+        vm.onTransform(panX = 0f, panY = 0f, zoom = 100f, centroidX = 0f, centroidY = 0f)
+
+        assertEquals(4.0, vm.viewportState.value.scale, 1e-9)
+    }
+
     // ── helpers ──
     private fun emptyDocument() = BoardDocument(
         summary = BoardSummary(

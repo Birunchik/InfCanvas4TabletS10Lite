@@ -28,9 +28,21 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 > does not automatically load this file. If you want the rules to apply on their own —
 > put either a symlink `AGENTS.md -> .ai/AGENTS.md` back in the root, or a one-line pointer
 > "read .ai/AGENTS.md" (the decision is up to the human).
-
 ## Rules
 
+- **Tool choice is not a judgement call.** "Use `codegraph_explore` first" below and "use `grep`" in
+  this file's history are the same instruction at different levels: CodeGraph for locating code,
+  callers and blast radius; `grep` (and the `grep` tool) for **literal text** — doc drift, strings,
+  config keys. Neither replaces the other, and neither replaces actually reading the file before you
+  edit it.
+- **CodeGraph (Priority Search).** The repo is indexed (`.codegraph/`); if the tool
+  `mcp__codegraph__codegraph_explore` is present in the session, use it **first** for locating
+  symbols and files, dependency analysis, callers and blast radius, passing
+  `projectPath: "C:/Users/sobol/AndroidStudioProjects/InfCanvas"`. If it is absent (an MCP server
+  can fail to connect, and a missing tool is not a refusal — it means fall back), use the built-in
+  `read`/`grep`. Never claim a CodeGraph lookup you did not make. If it returns `"no tests found"`,
+  treat that as a signal to write the missing tests.
+- **Architecture and boundaries.** Verify the dependency graph using `scripts/check-module-boundaries.ps1` (it also runs in CI), not from memory. For specific caller/callee relationships and class connections, use `codegraph_explore`.
 - **Gradle.** In the sandbox `gradlew` fails on the lock `~/.gradle/wrapper/dists/...zip.lck`.
   For build checks, pass isolated directories **inside the workspace**:
   ```powershell
@@ -38,17 +50,14 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
   $env:ANDROID_USER_HOME = Join-Path (Get-Location) 'build/.android-home'
   # sdk.dir in local.properties stores Java-escaped colons (\:) — they need to be unescaped
   $env:ANDROID_SDK_ROOT = (Select-String -Path local.properties -Pattern 'sdk\.dir=(.*)' |
-      ForEach-Object { $_.Matches[0].Groups[1].Value }) -replace '\\:', ':'
+        ForEach-Object { $_.Matches[0].Groups[1].Value }) -replace '\\:', ':'
   ```
   (the first run will re-download Gradle into `build/.gradle-home` — this is slow, and the
   android plugin, Compose and tests have not yet been verified in this mode: mark conclusions as
   unverified if no run was performed).
 - **Commits — only by agreement.** Messages: `type(scope): description` (see `git log`).
   Do not run `git commit` or `git push` until the user asks.
-- **Don't touch `docs/.obsidian/`** — it's an Obsidian artifact.
 - **Changes to production code require a test in the same module.** Where the tests live — `.ai/docs/TESTING.md`.
-- **`grep`, not guesses.** Check the dependency graph with the `scripts/check-module-boundaries.ps1` script
-  (it also runs in CI), not from memory.
 - **Gradle output — via `scripts/gradle-issues.ps1`.** It prints only problems and saves
   the full log in `build/logs/`; the return code matches Gradle's. You don't need to read the raw
   `gradlew` output in full — it's hundreds of lines of logs and JVM warnings.
@@ -58,7 +67,6 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
   `.ai/skills/<name>/SKILL.md` with frontmatter `name` + `description`.
 - **Don't rename packages** without reason: packages are deliberately preserved when files are moved
   between modules — that way history and imports don't break.
-
 ## Hard invariants (violation = bug)
 
 1. `core:domain` does not depend on Android UI/frameworks except `Uri`/`File` in ports.
@@ -67,19 +75,12 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
    `core:canvas` does not import `core:data`/screens/features; `feature:*` do not import
    `core:data` or each other. The only place where implementations are created is `:app`
    (`AppContainer`). The graph is checked by `scripts/check-module-boundaries.ps1`.
-3. **Board file format** (`core/data/.../BoardFileStorage.kt`). Currently
-   `FORMAT_VERSION = 2`, and **backward compatibility has been removed** (see the file's KDoc): reading
-   old versions is no longer supported. Therefore:
-   - any change to the layout/field order requires either `FORMAT_VERSION++` + fixtures
-     of old versions in `BoardFileStorageTest`, or a deliberate decision to reset
-     compatibility (then it is mentioned in the PR and in the file's KDoc);
-   - field order: `magic, version, viewport, strokes, images, settings`; inside a stroke
-     `id, brush.code, color, baseSize, opacity, bounds, points`; inside an image
-     `id, fileName, bounds, zIndex, isPinned, cropRect`; `settings` = palette count/colors + brush size;
-   - **the brush type is written as a stable code**, not `ordinal`: `CODE_BALLPOINT = 0`,
-     `CODE_HIGHLIGHTER = 3` (`brushTypeCode`/`brushTypeFromCode` in `BoardFileStorage`).
-     You may reorder the `BrushType` constants, but you may not change the codes; an unknown
-     code is read as `BALLPOINT`.
+3. **Board file format** (`core/data/.../BoardFileStorage.kt`). Layout is `FORMAT_VERSION = 2`,
+   backward compatibility **removed**. Any layout change = `FORMAT_VERSION++` + fixtures
+   (or a deliberate reset, mentioned in the PR and the file's KDoc). Brush type is a stable code,
+   not `ordinal`; you may reorder `BrushType`, you may not change the codes. The full field order,
+   the codes and the length limits are in `.ai/docs/PROJECT_MAP.md` §5.1; the procedure —
+   `.ai/skills/android-module/SKILL.md` §4.
 4. Packages `com.infinitecanvas.board.*` are the public contract between modules. **A module's namespace
    is unique** (matches its `R` class): you cannot import another module's `R`
    (except `com.infinitecanvas.designsystem.R`). In `core:data` the implementation details are
@@ -92,16 +93,13 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
    `HomeRoute`/`BoardRoute`; ViewModel/controllers/HUD are module details.
 6. Canvas performance: in the draw phase `InfiniteCanvasView`/`renderer/*` **must not
    allocate** (`Path`, `Rect`, `Offset`, lists) — reuse `CanvasRenderState`.
-7. **Room schema** (`core/data/.../db/AppDatabase.kt`): `version = 2`, `exportSchema = true`
-   (json schemas in `core/data/schemas/` are committed). **There are no migrations** —
-   `fallbackToDestructiveMigration(dropAllTables = true)` is set: when `version` grows, the database
-   is recreated from scratch, and the user's boards and folders are lost. This is a deliberate decision
-   by the owner; any change to entities = `version++` + an explicit mention that data
-   will be reset. Don't add `Migration` "for the future" without a request.
-8. **Sorting and pinning on Home** live in the domain: `List<BoardSummary>.sortedForDisplay(BoardSortOrder)`
-   (`core/domain/model/BoardModels.kt`), not in SQL. Pinned boards are **always** first
-   under any order; `BoardSortOrder` is a presentation enum (safe to reorder),
-   not to be confused with `BrushType`. Pinning does not touch `updated_at`.
+7. **Room schema** (`core/data/.../db/AppDatabase.kt`): `version = 2`, **destructive migration** —
+   `fallbackToDestructiveMigration(dropAllTables = true)`, so any entity change (`version++`) wipes the
+   user's boards and folders. Deliberate; don't add a `Migration` "for the future". Details —
+   `.ai/docs/PROJECT_MAP.md` §5.2.
+8. **Sorting and pinning on Home** are done in the domain — `List<BoardSummary>.sortedForDisplay(...)`,
+   not in SQL; **pinned boards are always first**. `BoardSortOrder` is a presentation enum (safe to
+   reorder), unlike `BrushType` (stable codes). See `.ai/docs/PROJECT_MAP.md` §5.4.
 
 ## Known pitfalls
 
@@ -137,9 +135,13 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
   stroke itself is removed together with the crossed strokes) and air select/delete
   (`StylusButtonManager`, only while the S-Pen button is held) are gated by `AppSettings`. Toggle them
   in the Home settings dialog, not by hardcoding.
-- **Eraser/highlighter sizing** — eraser radius = `baseSize × 2` (min 8px) via `eraserScreenRadiusPx`;
-  highlighter chisel angle is `BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG = 60°` (horizontal strokes
-  wider than vertical). Both feed the renderer and hit-test — change them in one place.
+- **Eraser sizing** — `eraserScreenRadiusPx` (`core/canvas/.../gestures/CanvasGestures.kt`):
+  radius = `baseSize × 2` (min 8px), consumed by the eraser hit-test and the hover cursor.
+  **Highlighter sizing** — `BrushDefaults` (`core/domain/.../model/BrushDefaults.kt`, no Android
+  dependencies): `HIGHLIGHTER_WIDTH_MULTIPLIER = 6.0` and `HIGHLIGHTER_CHISEL_ANGLE_DEG = 60°`
+  (horizontal strokes come out wider than vertical). Width goes through `Brush.calculateWidth`, which
+  the renderer, `Quadtree` hit-test and `ThumbnailGenerator` all call; `Stroke.bounds` has its own
+  copy of the multipliers and must be kept in sync, or the AABB lies.
 - **Fixtures** — only `:core:testing`; don't duplicate `BrushFixtures`/`StrokeRealFixtures`
   between `test` and `androidTest`.
 - **Long press in the sidebar** — `FolderSidebarItem` does NOT use `NavigationDrawerItem`:

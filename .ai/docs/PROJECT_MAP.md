@@ -87,13 +87,29 @@ It also runs in the CI `boundaries` job.
 
 ### 5.1 Board format (file)
 
+**This section is the single source of truth for the board layout** — agents' `AGENTS.md` only
+points here. The KDoc in `BoardFileStorage.kt` states the same contract.
+
 `core/data/.../storage/BoardFileStorage.kt`: `MAGIC = "ICB1"`, `FORMAT_VERSION = 2`,
-current version only (old ones are not read). Fields: `viewport → strokes → images → settings`;
-inside a stroke the brush type is written as a stable code (`CODE_BALLPOINT = 0`,
-`CODE_HIGHLIGHTER = 3`), not `ordinal`, so the order of `BrushType` is not part of the file.
+current version only (old ones are not read; a foreign version reads as an empty board).
+Full field order (it is fixed — changing it means `FORMAT_VERSION++`):
+
+- top level: `magic, version, viewport, strokes, images, settings`;
+- inside a stroke: `id, brush.code, color, baseSize, opacity, bounds, points`;
+- inside an image: `id, fileName, bounds, zIndex, isPinned, cropRect`;
+- `settings` (at the end, after images): palette count + colors, then brush size.
+
+The brush type is written as a stable code, **not `ordinal`**: `CODE_BALLPOINT = 0`,
+`CODE_HIGHLIGHTER = 3` (`brushTypeCode`/`brushTypeFromCode`). The `BrushType` constants may be
+reordered, the codes may not; an unknown code reads as `BALLPOINT` (old boards keep their strokes).
+Code 3 stays reserved for the highlighter so old boards need no migration.
+
 `settings` carries the per-board palette (max 10) and brush size; each image also carries a
 normalized `cropRect` (non-destructive crop). Counters from the file are clamped by
 `MAX_STROKE_COUNT/MAX_POINT_COUNT/MAX_IMAGE_COUNT/MAX_PALETTE_COUNT` (OOM protection).
+A bad MAGIC or version yields an empty board (`BoardFormatException` is swallowed on normal read),
+but a truncated file is **not** swallowed — it fails with `EOFException` so a corrupt board does not
+pose as empty. Import uses `readPayloadStrict`, where a foreign version must be an error.
 
 ### 5.2 Room schema (metadata)
 
@@ -110,6 +126,18 @@ is recreated from scratch, and the user's boards/folders are lost. Therefore:
 Key fields: `boards.is_pinned` (INTEGER 0/1, introduced in v2), `folders.color_argb`
 (folder icon color), `boards.thumbnail_path` (COALESCE on write).
 Pinning does **not** change `updated_at` — see `BoardDao.setBoardPinned`.
+
+### 5.4 Home ordering: `sortedForDisplay` (domain, not SQL)
+
+`List<BoardSummary>.sortedForDisplay(BoardSortOrder)` (`core/domain/model/BoardModels.kt`).
+Sorting happens in memory, not in SQL: the board count is small, and one rule is easier to unit-test
+without Robolectric. Pinned boards are **always** first under any order — a priority on top of the
+chosen order, not a separate mode; inside each group the chosen `BoardSortOrder` applies. Pinning does
+not touch `updated_at`.
+
+`BoardSortOrder` is a **presentation** enum: its constant order is not part of the DB/binary contract,
+so reordering it is safe — unlike `[BrushType]` (stable codes, see 5.1). Folders have their own
+`sortedForDisplay()` (no order argument, in `Folder.kt`).
 
 ### 5.3 App settings (SharedPreferences)
 
@@ -134,6 +162,9 @@ git ls-files "core/**/*.kt" "feature/**/*.kt" "app/src/**/*.kt"
 
 ## 7. Documents in `docs/`
 
-- `EXTENDING.md` — how to add features (brushes, tools, objects); the paths correspond to
-  the module structure (canvas → `core/canvas`, board → `feature/board`).
+- `.ai/skills/android-module/SKILL.md` — procedures for "add a brush / tool / object type /
+  format change"; it is the checklist for sections 1–4 above.
 - `.ai/docs/TESTING.md` — test stack and run commands.
+
+The former root-level `EXTENDING.md` has been merged into the skill (section 1: new brush,
+section 2: new tool, section 3: new object type).

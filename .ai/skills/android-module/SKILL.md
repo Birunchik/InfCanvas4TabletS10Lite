@@ -80,13 +80,21 @@ state through lambda providers (`activeTool()`, `viewportState()`), not from the
 
 ## 4. Format change (`BoardFileStorage`)
 
+The full layout and the stable type codes are spelled out in `.ai/docs/PROJECT_MAP.md` section 5.1 — work
+from there, this section is only the procedure.
+
 - Version only upward; currently `FORMAT_VERSION = 2` and backward compatibility has been removed:
   reading a different version yields an empty board. Changing the layout — bump the version and describe
   the decision in the KDoc/PR. Current order: `magic, version, viewport, strokes, images, settings`;
   each image also carries `cropRect`.
-- No `ordinal` in the file: only stable type codes (`brushTypeCode`).
-- File replacement: `tmp → fsync → ATOMIC_MOVE` (currently `delete()` + `renameTo()` without checking).
+- No `ordinal` in the file: only stable type codes (`brushTypeCode`). `CODE_BALLPOINT = 0`,
+  `CODE_HIGHLIGHTER = 3`; an unknown code reads as `BALLPOINT`. `BrushType` may be reordered, the codes
+  may not — code 3 stays reserved for the highlighter so old boards need no migration.
+- File replacement (planned, not implemented yet): `tmp → fsync → ATOMIC_MOVE`.
+  Today `writeBoardPayload` writes a `.tmp` and then does `delete()` + `renameTo()`, checking neither.
 - A read error **must not** silently turn into an empty canvas (autosave will overwrite the board).
+  Bad MAGIC/version already yields an empty board by design; a truncated file raises `EOFException` on
+  purpose. See `.ai/docs/PROJECT_MAP.md` section 5.1 for the strict-import path.
 - Mandatory test: round-trip of the current layout + corrupted MAGIC/version.
 
 ## 5. New global setting / feature toggle

@@ -54,15 +54,15 @@ object StrokeCrossing {
         // (O(кандидаты × сегменты²)) не запускается на каждом коммите.
         if (!looksLikeScribble(newPoints, minCrossings)) return emptySet()
         val result = HashSet<Long>()
-        for (candidate in candidates) {
-            if (candidate.id == newStroke.id) continue
-            val stats = steepCrossings(newPoints, candidate.points, minAngleDeg)
+        for ((id, points) in candidates) {
+            if (id == newStroke.id) continue
+            val stats = steepCrossings(newPoints, points, minAngleDeg)
             if (stats.count >= minCrossings &&
                 hasSignFlip(stats.signs) &&
                 stats.coverage >= minCoverage &&
                 stats.directionConsistency >= minDirectionConsistency
             ) {
-                result.add(candidate.id)
+                result.add(id)
             }
         }
         return result

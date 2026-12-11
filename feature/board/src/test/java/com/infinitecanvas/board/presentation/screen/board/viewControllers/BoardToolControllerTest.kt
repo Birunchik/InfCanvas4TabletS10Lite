@@ -18,8 +18,8 @@ class BoardToolControllerTest {
         val c = controller()
         val base = c.presetColors.value[0]
 
-        // Дефолт 4 цвета; добавляем ещё 6 — доходим до лимита 10.
-        for (i in 0 until 6) {
+        // Дефолт 5 цветов; добавляем ещё 5 — доходим до лимита 10.
+        for (i in 0 until 5) {
             c.pinCurrentColor(0xFF000000.toInt() or i)
         }
         assertEquals(10, c.presetColors.value.size)

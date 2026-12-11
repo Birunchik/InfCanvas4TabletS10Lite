@@ -10,12 +10,17 @@ data class BoardSettings(
     val brushSize: Float = DEFAULT_BRUSH_SIZE
 ) {
     companion object {
-        /** Базовые цвета новой доски; первый цвет — закреплённый. */
+        /**
+         * Базовые цвета новой доски: чёрный, красный, жёлтый, зелёный, синий.
+         * Первый цвет — закреплённый (его нельзя удалить или перекрасить).
+         * Оттенки приглушённые, чтобы не резать глаз на светлом холсте.
+         */
         val DEFAULT_PALETTE: List<Int> = listOf(
-            0xFF1A1C1E.toInt(),
-            0xFFD93025.toInt(),
-            0xFF1A73E8.toInt(),
-            0xFF1E8E3E.toInt()
+            0xFF20232A.toInt(), // чёрный
+            0xFFD9534F.toInt(), // красный
+            0xFFF0C04A.toInt(), // жёлтый
+            0xFF42A05F.toInt(), // зелёный
+            0xFF3F7DD9.toInt()  // синий
         )
 
         /** Дефолтный размер кисти в world px (совпадает с BoardToolController). */

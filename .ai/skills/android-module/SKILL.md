@@ -1,6 +1,6 @@
 ---
 name: android-module
-description: Use when adding or changing code in the InfCanvas Android project: a new brush, canvas tool, board object type, file-format change, new module, or wiring a port — maps every feature to the exact modules and files to touch, plus the invariants that break silently (file format, stable type codes, gestures priority).
+description: "Use when adding or changing code in the InfCanvas Android project: a new brush, canvas tool, board object type, file-format change, new module, or wiring a port — maps every feature to the exact modules and files to touch, plus the invariants that break silently (file format, stable type codes, gestures priority)."
 ---
 
 # InfCanvas: working with modules and features

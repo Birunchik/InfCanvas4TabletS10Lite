@@ -10,11 +10,17 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 ├── AGENTS.md                 ← you are here: rules and pitfalls
 ├── docs/
 │   ├── PROJECT_MAP.md        modules, layers, dependency graph, "where to put what"
-│   └── TESTING.md            what to test with and how
+│   ├── TESTING.md            what to test with and how
+│   └── PERFORMANCE_PLAN.md   rendering perf: diagnosis + optimization plan (P0–P4)
 └── skills/
-    └── android-module/
-        └── SKILL.md          procedures: new brush / tool / object / format
+    ├── android-module/
+    │   └── SKILL.md          procedures: new brush / tool / object / format
+    └── android-profiler/
+        └── SKILL.md          procedures: memory / CPU / FPS / leak / ANR profiling
 ```
+
+Both skills are live in the agent catalog (see "Project-local skills" below), so they can be
+loaded by name instead of by path.
 
 **Reading order before making changes:**
 
@@ -22,12 +28,14 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 2. `.ai/docs/PROJECT_MAP.md` — modules, graph, "where to put what".
 3. `.ai/docs/TESTING.md` — test stack and commands.
 4. For tasks like "add a brush / tool / new object type / change the format" —
-   `.ai/skills/android-module/SKILL.md`.
+   `.ai/skills/android-module/SKILL.md` (skill `android-module`).
+5. For "memory leak / ANR / jank / high CPU / profile before and after" —
+   `.ai/skills/android-profiler/SKILL.md` (skill `android-profiler`): ADB/Perfetto
+   commands, `dumpsys meminfo`/`gfxinfo`, LeakCanary, heap dumps.
 
-> The root `AGENTS.md` is **intentionally absent** (to avoid clutter), so DSH
-> does not automatically load this file. If you want the rules to apply on their own —
-> put either a symlink `AGENTS.md -> .ai/AGENTS.md` back in the root, or a one-line pointer
-> "read .ai/AGENTS.md" (the decision is up to the human).
+> The root `AGENTS.md` is a **one-line pointer** at items 1–5 (kept short on purpose):
+> DSH loads it automatically and it sends the agent into `.ai/`. Don't duplicate the
+> rules there — edit `.ai/AGENTS.md`.
 ## Rules
 
 - **Tool choice is not a judgement call.** "Use `codegraph_explore` first" below and "use `grep`" in
@@ -61,10 +69,17 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 - **Gradle output — via `scripts/gradle-issues.ps1`.** It prints only problems and saves
   the full log in `build/logs/`; the return code matches Gradle's. You don't need to read the raw
   `gradlew` output in full — it's hundreds of lines of logs and JVM warnings.
-- **Project-local skills** are wired in via `@deepseek-ai/dsh-skill-filesystem`
-  (`.ai/skills`; `customSkillDirs` in
-  `$DSH_HOME/profiles/<profile>/cordis.patch.yml` points to another profile name). A new skill is a directory
-  `.ai/skills/<name>/SKILL.md` with frontmatter `name` + `description`.
+- **Project-local skills** — `.ai/skills/<name>/SKILL.md` with frontmatter `name` + `description`
+  (valid YAML: a description containing `: ` must be quoted, otherwise the file is skipped
+  **silently** and the skill never appears in the catalog). They are loaded by
+  `@deepseek-ai/dsh-skill-filesystem` from the **host** `skill-filesystem` row in
+  `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, which must set, in one row:
+  `disabled: false` (dsh-web-app disables the host row — presets own their own discovery, so
+  without it the patch changes nothing), a distinct `providerName` (not `filesystem`, which the
+  `standard` preset already uses), `includeDefaultRoots: false` and
+  `customSkillDirs: ["<repo>/.ai/skills"]` (`.dsh/skills`, `.agents/skills` and `~/.dsh/skills`
+  are scanned by the preset anyway, so enabling defaults here would duplicate skills). The
+  catalog refreshes live — a new `SKILL.md` (or an edited `description`) shows up without a restart.
 - **Don't rename packages** without reason: packages are deliberately preserved when files are moved
   between modules — that way history and imports don't break.
 ## Hard invariants (violation = bug)
@@ -155,3 +170,9 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 - **CI** — `.github/workflows/ci.yml`; module boundaries are checked by
   `scripts/check-module-boundaries.ps1` in the `boundaries` job, dependencies — `buildHealth`
   in the `dependency-analysis` job. Before referring to CI, make sure the run is actually green.
+- **Performance work is measured, not asserted.** A canvas/gesture/format change "because it's
+  faster" needs numbers from a device: `Janky frames` from `dumpsys gfxinfo` and `TOTAL PSS` from
+  `dumpsys meminfo`, taken **before and after** — procedure in
+  `.ai/skills/android-profiler/SKILL.md`. Keep `.hprof`/`.trace`/`.perfetto-trace` out of git
+  (write to `build/` or delete them); a profiler run is not a substitute for the unit test that
+  `.ai/docs/TESTING.md` requires.

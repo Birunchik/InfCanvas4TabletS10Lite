@@ -82,6 +82,26 @@ Multiple tasks: in PowerShell 7 (`pwsh`) — `scripts/gradle-issues.ps1 lintDebu
 in PowerShell 5.1 only one argument is passed via `-File`, so use `pwsh` or `-Command`.
 
 
+## Performance and memory checks (device, not CI)
+
+Unit/instrumented tests do not cover frame time, memory growth or leaks. When a change touches a
+hot path (canvas draw, `BoardRasterCache`, gestures, board format parse) or fixes a leak/ANR,
+measure on a device **before and after**:
+
+```bat
+:: build + install the debug app (applicationId com.infinitecanvas.board)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gradle-issues.ps1 :app:installDebug
+```
+
+Then follow `.ai/skills/android-profiler/SKILL.md` (skill `android-profiler`):
+`adb shell dumpsys gfxinfo <pkg> reset|…` for `Janky frames` percentiles,
+`adb shell dumpsys meminfo <pkg>` for `TOTAL PSS` / `Java Heap`, `adb logcat -s LeakCanary` for
+leak traces, `am profile start|stop` and Perfetto for CPU/system traces.
+
+Rules: write artifacts (`.hprof`, `.trace`, `.perfetto-trace`) under `build/` or delete them —
+never commit them; put the before/after numbers in the PR description; a profiler run does not
+replace the unit test required for production code.
+
 ## What is tested with what (a guide)
 
 - **File format** → `core/data` `BoardFileStorageTest`: round-trip, corrupted magic,

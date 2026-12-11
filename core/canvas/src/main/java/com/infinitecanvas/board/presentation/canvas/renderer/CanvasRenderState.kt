@@ -18,12 +18,14 @@ internal class CanvasRenderState {
     val activeStrokeCache = ActiveStrokeCache()
 
     val activePath = Path()
-    val minorGridPath = Path()
-    val majorGridPath = Path()
+    val gridPath = Path()
 
     // Ёмкость с запасом: clear() не освобождает массив, поэтому после прогрева query не аллоцирует.
     val visibleStrokesBuffer = ArrayList<Stroke>(128)
     val draggedStrokesBuffer = ArrayList<Stroke>(64)
+    // Набор для слоя выделения: запрос расширен на величину драга (слой считается отдельно
+    // от статического, поэтому свой буфер — общий visibleStrokesBuffer ему не подходит).
+    val dragQueryBuffer = ArrayList<Stroke>(64)
 
     // Переиспользуемые буферы для hit-test ластика — ноль аллокаций на движение.
     val eraserCandidatesBuffer = ArrayList<Stroke>(16)

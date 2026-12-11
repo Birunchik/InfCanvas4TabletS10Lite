@@ -45,6 +45,8 @@ internal fun rememberCanvasGestureHandler(
     onStrokesSelected: (Set<Long>) -> Unit,
     onLassoSelectionCommitted: (Set<Long>) -> Unit,
     onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
+    // Снимок последнего кадра драга (ReleaseGrace): снимается до коммита перемещения.
+    onSelectionDragCommitted: (dx: Double, dy: Double) -> Unit,
     onImageSelected: (Long?) -> Unit,
     onUpdateImageBounds: (Long, WorldBounds) -> Unit,
     onCropRectChanged: (CropRect) -> Unit,
@@ -83,6 +85,7 @@ internal fun rememberCanvasGestureHandler(
     val currentOnSelect by rememberUpdatedState(onStrokesSelected)
     val currentOnLassoSelect by rememberUpdatedState(onLassoSelectionCommitted)
     val currentOnMoveSelected by rememberUpdatedState(onMoveSelectedStrokes)
+    val currentOnSelectionDragCommitted by rememberUpdatedState(onSelectionDragCommitted)
     val currentOnImageSelected by rememberUpdatedState(onImageSelected)
     val currentOnUpdateImageBounds by rememberUpdatedState(onUpdateImageBounds)
     val currentOnCropRectChanged by rememberUpdatedState(onCropRectChanged)
@@ -114,6 +117,7 @@ internal fun rememberCanvasGestureHandler(
             onStrokesSelected = currentOnSelect,
             onLassoSelectionCommitted = currentOnLassoSelect,
             onMoveSelectedStrokes = currentOnMoveSelected,
+            onSelectionDragCommitted = currentOnSelectionDragCommitted,
             onImageSelected = currentOnImageSelected,
             onUpdateImageBounds = currentOnUpdateImageBounds,
             onCropRectChanged = currentOnCropRectChanged,

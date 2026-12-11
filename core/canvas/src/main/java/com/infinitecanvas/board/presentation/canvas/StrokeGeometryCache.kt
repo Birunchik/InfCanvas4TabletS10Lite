@@ -37,10 +37,15 @@ internal class CachedStrokeGeometry(
  * bounds меняются при драге и undo, и запись с несовпавшими bounds обязана пересобраться,
  * иначе на экране остался бы старый путь.
  */
-internal class StrokeGeometryCache {
+internal class StrokeGeometryCache(
+    // Лимит записей: основной кэш кадра — константа, фоновая сборка растра может держать
+    // больше путей (на плотной доске видимых штрихов бывает 3–4 тыс., и LRU на 1500
+    // заставлял бы пересобирать всю геометрию на каждый жест).
+    private val maxEntries: Int = MAX_GEOMETRY_CACHE_ENTRIES
+) {
     private val cache = object : LinkedHashMap<Long, CachedStrokeGeometry>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CachedStrokeGeometry>?): Boolean {
-            return size > MAX_GEOMETRY_CACHE_ENTRIES
+            return size > maxEntries
         }
     }
 

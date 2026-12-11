@@ -7,11 +7,16 @@ import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.testing.BrushFixtures
 import com.infinitecanvas.board.testing.StrokeRealFixtures
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,10 +35,26 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BoardRasterCacheTest {
 
-    private fun newCache() = BoardRasterCache(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-        generationDispatcher = Dispatchers.Unconfined
-    )
+    /** Диспетчер, который выполняет задачи только по [runNext]: нужен, чтобы запрос
+     *  пришёл в тот момент, когда предыдущая сборка ещё «в полёте». */
+    private class QueuedDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue.addLast(block)
+        }
+
+        fun runNext() {
+            check(queue.isNotEmpty()) { "в очереди нет задач" }
+            queue.removeFirst().run()
+        }
+    }
+
+    private fun newCache(dispatcher: CoroutineDispatcher = Dispatchers.Unconfined) =
+        BoardRasterCache(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            generationDispatcher = dispatcher
+        )
 
     private fun dot(id: Long, x: Double, y: Double, bounds: WorldBounds): Stroke =
         StrokeRealFixtures.withExplicitBounds(
@@ -106,5 +127,122 @@ class BoardRasterCacheTest {
             }
         }
         assertTrue("растр должен содержать отрисованный штрих", hasContent)
+    }
+
+    @Test
+    fun `cachedFor never starts generation`() {
+        val cache = newCache()
+        val strokes = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+
+        // Чистое чтение: сколько ни читай, растр не появится, пока не позовут request/rasterFor.
+        assertNull(cache.cachedFor(strokes))
+        assertNull(cache.cachedFor(strokes))
+        assertNotNull(cache.rasterFor(strokes, 0.14, allowRegen = true))
+        assertNotNull("после request чтение отдаёт готовый растр", cache.cachedFor(strokes))
+    }
+
+    @Test
+    fun `canRasterize is quality-driven, not a fixed scale threshold`() {
+        val cache = newCache()
+        val strokes = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 10_000.0, 10_000.0)))
+
+        // 10k * 0.365 = 3650 px: растр влезает в 4096 с запасом — пан не должен идти вектором.
+        assertTrue("промежуточный зум должен использовать растр", cache.canRasterize(strokes, 0.365))
+        // 10k * 1.0 = 10 000 px: растр был бы мыльным — рисуем вектором.
+        assertFalse("при 100% растр не нужен", cache.canRasterize(strokes, 1.0))
+        assertFalse("пустая доска — вектор", cache.canRasterize(emptyList(), 0.5))
+    }
+
+    @Test
+    fun `world LOD reuses a bitmap buffer of the same size`() {
+        val cache = newCache()
+        val strokes = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 10_000.0, 10_000.0)))
+
+        val first = cache.rasterFor(strokes, 0.14, allowRegen = true)!!
+        // Другой масштаб → другой размер; при этом старый буфер уходит в пул.
+        cache.rasterFor(strokes, 0.30, allowRegen = true)
+        // Новый набор штрихов заставляет пересобрать растр того же размера — буфер
+        // должен взяться из пула, а не создаться заново.
+        val otherStrokes = listOf(dot(2, 100.0, 100.0, WorldBounds(0.0, 0.0, 10_000.0, 10_000.0)))
+        val again = cache.rasterFor(otherStrokes, 0.14, allowRegen = true)!!
+
+        assertSame(
+            "буфер того же размера должен переиспользоваться",
+            first.bitmap,
+            again.bitmap
+        )
+    }
+
+    @Test
+    fun `rasterFor allowRegen false defers generation`() {
+        val cache = newCache()
+        val strokes = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+        // Пока идёт жест (allowRegen=false), растр не собирается.
+        assertNull(cache.rasterFor(strokes, 0.14, allowRegen = false))
+        assertNull(cache.rasterFor(strokes, 0.14, allowRegen = false))
+    }
+
+    @Test
+    fun `rasterFor allowRegen true generates raster and allows cached read`() {
+        val cache = newCache()
+        val strokes = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+        cache.rasterFor(strokes, 0.14, allowRegen = true)
+        // С Unconfined-диспетчером генерация выполняется синхронно — растр уже доступен.
+        assertNotNull(cache.rasterFor(strokes, 0.14, allowRegen = false))
+    }
+
+    @Test
+    fun `rasterFor returns null for a changed stroke list instead of a stale raster`() {
+        val cache = newCache()
+        val before = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+        assertNotNull(cache.rasterFor(before, 0.14, allowRegen = true))
+
+        // Драг/undo прислали новый список (те же id, но другие bounds) — старый битмап
+        // показал бы штрихи на прежних местах, это и был «призрак» на старом месте.
+        val after = listOf(dot(1, 500.0, 500.0, WorldBounds(500.0, 500.0, 600.0, 600.0)))
+        assertNull(
+            "старый растр не должен отдаваться для изменившегося набора",
+            cache.rasterFor(after, 0.14, allowRegen = false)
+        )
+    }
+
+    @Test
+    fun `request that arrives during generation is not lost`() {
+        val dispatcher = QueuedDispatcher()
+        val cache = newCache(dispatcher)
+        val before = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+        val after = listOf(dot(1, 500.0, 500.0, WorldBounds(500.0, 500.0, 600.0, 600.0)))
+
+        cache.request(before, 0.14)
+        // Пока собирается старый набор, приходит новый (undo/драг/стирание).
+        cache.request(after, 0.14)
+
+        dispatcher.runNext() // завершилась сборка СТАРОГО набора
+        assertNull("устаревший растр не должен публиковаться", cache.cachedFor(before))
+
+        dispatcher.runNext() // без этого новый набор остался бы без растра навсегда
+        assertNotNull(
+            "запрос, пришедший во время сборки, обязан быть обработан",
+            cache.cachedFor(after)
+        )
+    }
+
+    @Test
+    fun `request matching the cached set invalidates an in-flight rebuild`() {
+        val dispatcher = QueuedDispatcher()
+        val cache = newCache(dispatcher)
+        val first = listOf(dot(1, 0.0, 0.0, WorldBounds(0.0, 0.0, 100.0, 100.0)))
+        val second = listOf(dot(1, 500.0, 500.0, WorldBounds(500.0, 500.0, 600.0, 600.0)))
+
+        cache.request(first, 0.14)
+        dispatcher.runNext() // first уже в кэше
+        assertNotNull(cache.cachedFor(first))
+
+        cache.request(second, 0.14) // пошла сборка second
+        cache.request(first, 0.14)  // undo: снова нужен first, он уже есть
+
+        dispatcher.runNext() // second достроился, но уже устарел
+        assertNotNull("актуальный first должен остаться в кэше", cache.cachedFor(first))
+        assertNull("устаревший second не должен вытеснить актуальный first", cache.cachedFor(second))
     }
 }

@@ -53,6 +53,8 @@ internal class CanvasGestureHandler(
     private val onStrokesSelected: (Set<Long>) -> Unit,
     private val onLassoSelectionCommitted: (Set<Long>) -> Unit,
     private val onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
+    // Снимок последнего кадра драга для «грациозного отпускания» (ReleaseGrace).
+    private val onSelectionDragCommitted: (dx: Double, dy: Double) -> Unit,
     private val onImageSelected: (Long?) -> Unit,
     private val onUpdateImageBounds: (imageId: Long, newBounds: WorldBounds) -> Unit,
     private val onCropRectChanged: (CropRect) -> Unit,
@@ -82,6 +84,7 @@ internal class CanvasGestureHandler(
         selectedStrokeIds = selectedStrokeIds,
         interactionState = interactionState,
         onMoveSelectedStrokes = onMoveSelectedStrokes,
+        onSelectionDragCommitted = onSelectionDragCommitted,
         onStateChanged = onStateChanged
     )
     private val lassoHandler = LassoGestureHandler(

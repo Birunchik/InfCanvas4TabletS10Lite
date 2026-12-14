@@ -46,11 +46,7 @@ internal class HomeViewModel(
     private val _selectedFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     private val _searchQuery = MutableStateFlow("")
     private val _sortOrder = MutableStateFlow(BoardSortOrder.UPDATED_AT_DESC)
-    private val _selectedBoardIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val _selectedFolderIds = MutableStateFlow<Set<Long>>(emptySet())
-    // Режим выделения: включается долгим нажатием, выключается когда набор пуст
-    // или кликом мимо объектов (clearSelection).
-    private val _selectionMode = MutableStateFlow(false)
+    private val selection = MutableStateFlow<HomeSelection>(HomeSelection.None)
 
     // Одноразовое событие: SharedFlow, а не StateFlow, иначе повторная навигация при рекомпозиции
     private val _openBoardEvents = MutableSharedFlow<Long>(
@@ -129,17 +125,8 @@ internal class HomeViewModel(
         initialValue = HomeUiState()
     )
 
-    val uiState: StateFlow<HomeUiState> = combine(
-        contentState,
-        _selectedBoardIds,
-        _selectedFolderIds,
-        _selectionMode
-    ) { state, selectedBoardIds, selectedFolderIds, selectionMode ->
-        state.copy(
-            selectedBoardIds = selectedBoardIds,
-            selectedFolderIds = selectedFolderIds,
-            selectionMode = selectionMode
-        )
+    val uiState: StateFlow<HomeUiState> = combine(contentState, selection) { state, selected ->
+        state.copy(selection = selected)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -178,55 +165,45 @@ internal class HomeViewModel(
 
     // Долгое нажатие или клик в режиме выделения — один и тот же вход.
     fun toggleBoardSelection(boardId: Long) {
-        _selectionMode.value = true
-        _selectedBoardIds.value = _selectedBoardIds.value.toggle(boardId)
-        _selectedFolderIds.value = emptySet()
-        // Если набор опустел (повторный тап снял единственный) — выходим из режима.
-        if (_selectedBoardIds.value.isEmpty()) {
-            _selectionMode.value = false
-        }
+        val ids = selection.value.boardIds.toggle(boardId)
+        selection.value = if (ids.isEmpty()) HomeSelection.None else HomeSelection.Boards(ids)
     }
 
     fun toggleFolderSelection(folderId: Long) {
-        _selectionMode.value = true
-        _selectedFolderIds.value = _selectedFolderIds.value.toggle(folderId)
-        _selectedBoardIds.value = emptySet()
-        if (_selectedFolderIds.value.isEmpty()) {
-            _selectionMode.value = false
-        }
+        val ids = selection.value.folderIds.toggle(folderId)
+        selection.value = if (ids.isEmpty()) HomeSelection.None else HomeSelection.Folders(ids)
     }
 
     fun clearSelection() {
-        _selectedBoardIds.value = emptySet()
-        _selectedFolderIds.value = emptySet()
-        _selectionMode.value = false
+        selection.value = HomeSelection.None
     }
 
     // Удаляет выделенные доски; если удаляемая доска была в фокусе — отпускаем.
     fun deleteSelectedBoards() {
-        val ids = _selectedBoardIds.value
+        val selected = selection.value
+        val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
             ids.forEach { repository.deleteBoard(it) }
-            _selectedBoardIds.value = emptySet()
-            _selectionMode.value = false
+            if (selection.value == selected) clearSelection()
         }
     }
 
     // Переносит все выделенные доски в папку (null — «без папки»).
     fun moveSelectedBoardsToFolder(targetFolderId: Long?) {
-        val ids = _selectedBoardIds.value
+        val selected = selection.value
+        val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
             ids.forEach { repository.moveBoardToFolder(it, targetFolderId) }
-            _selectedBoardIds.value = emptySet()
-            _selectionMode.value = false
+            if (selection.value == selected) clearSelection()
         }
     }
 
     // Закрепляет/открепляет все выделенные доски одним жестом.
     fun pinSelectedBoards(isPinned: Boolean) {
-        val ids = _selectedBoardIds.value
+        val selected = selection.value
+        val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
             ids.forEach { repository.setBoardPinned(it, isPinned) }
@@ -236,7 +213,8 @@ internal class HomeViewModel(
 
     // Удаляет выделенные папки; их доски перейдут в «без папки» (FK SET_NULL).
     fun deleteSelectedFolders() {
-        val ids = _selectedFolderIds.value
+        val selected = selection.value
+        val ids = selected.folderIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
             ids.forEach { repository.deleteFolder(it) }
@@ -244,8 +222,7 @@ internal class HomeViewModel(
             if (filter is FolderFilter.Custom && filter.folderId in ids) {
                 _selectedFilter.value = FolderFilter.All
             }
-            _selectedFolderIds.value = emptySet()
-            _selectionMode.value = false
+            if (selection.value == selected) clearSelection()
         }
     }
 

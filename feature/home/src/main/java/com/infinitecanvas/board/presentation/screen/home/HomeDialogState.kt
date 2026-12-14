@@ -16,7 +16,7 @@ import com.infinitecanvas.board.domain.model.Folder
  * помечены @Immutable в Фазе 4), безопасно передавать в Compose.
  */
 @Immutable
-sealed interface HomeDialogState {
+internal sealed interface HomeDialogState {
     data object None : HomeDialogState
     data object CreateFolder : HomeDialogState
     // Новая доска: имя вводится в диалоге, затем ViewModel создаёт и открывает.

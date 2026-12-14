@@ -9,7 +9,7 @@ import androidx.annotation.StringRes
  * контекст и не должен хардкодить локализованный текст. cause — для логов,
  * в UI не показываем (пользователю бесполезен stack trace).
  */
-data class HomeError(
+internal data class HomeError(
     @StringRes val messageResId: Int,
     val cause: Throwable? = null
 )

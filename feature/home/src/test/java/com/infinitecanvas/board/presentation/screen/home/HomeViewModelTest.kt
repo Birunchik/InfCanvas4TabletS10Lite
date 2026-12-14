@@ -405,6 +405,14 @@ class HomeViewModelTest {
     // --- 10. multi-select --------------------------------------------------
 
     @Test
+    fun folderSelectionExcludesBoards() {
+        val state = HomeUiState(selection = HomeSelection.Folders(setOf(7L)))
+        assertTrue(state.selectionMode)
+        assertTrue(state.selectedBoardIds.isEmpty())
+        assertEquals(setOf(7L), state.selectedFolderIds)
+    }
+
+    @Test
     fun `toggleBoardSelection tracks selected ids`() = runTest {
         val repo = FakeBoardRepository()
         val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())

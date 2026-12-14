@@ -77,6 +77,25 @@ class BoardViewModelHistoryTest {
     }
 
     @Test
+    fun `scribble and its multiple targets undo and redo together`() = runTest(mainDispatcherRule.testDispatcher) {
+        val lines = listOf(35.0, 65.0).mapIndexed { index, y ->
+            Stroke.create(index + 1L, listOf(StrokePoint(0.0, y, 1f), StrokePoint(100.0, y, 1f)), Brush())
+        }
+        repository.boardToLoad = document(strokes = lines)
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val wave = (0..400).map {
+            StrokePoint(10 + it * 0.15, 50 - 50 * kotlin.math.cos(it * Math.PI / 100), 1f)
+        }
+        vm.onStrokeCommitted(Stroke.create(3L, wave, Brush()))
+        assertTrue(vm.strokes.value.isEmpty())
+        vm.undo()
+        assertEquals(lines, vm.strokes.value)
+        vm.redo()
+        assertTrue(vm.strokes.value.isEmpty())
+    }
+
+    @Test
     fun `eraser session is a single undo step`() = runTest(mainDispatcherRule.testDispatcher) {
         repository.boardToLoad = document(strokes = emptyList())
         vm.openBoard(1L)

@@ -9,6 +9,7 @@ composeCompiler {
 
 android {
     namespace = "com.infinitecanvas.feature.board"
+    buildFeatures { buildConfig = true }
 }
 
 kover {

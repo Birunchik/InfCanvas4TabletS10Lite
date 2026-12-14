@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.huds
+package com.infinitecanvas.board.presentation.screen.board.hud
 
 import android.Manifest
 import android.content.pm.PackageManager

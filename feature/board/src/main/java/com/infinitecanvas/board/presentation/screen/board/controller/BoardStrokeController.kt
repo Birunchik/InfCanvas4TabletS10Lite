@@ -1,10 +1,11 @@
-package com.infinitecanvas.board.presentation.screen.board.viewControllers
+package com.infinitecanvas.board.presentation.screen.board.controller
 
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.spatial.Quadtree
+import com.infinitecanvas.board.domain.spatial.ScribbleGesture
 import com.infinitecanvas.board.domain.spatial.StrokeCrossing
 import com.infinitecanvas.board.presentation.canvas.computeSelectionWorldBounds
 import kotlinx.collections.immutable.PersistentList
@@ -177,30 +178,26 @@ internal class BoardStrokeController(
      * Завершает рисование нового штриха, фиксирует его в списке, добавляет в Quadtree
      * и проверяет на перечёркивание (Scribble-Erase), если включена соответствующая фича.
      */
-    fun onStrokeCommitted(stroke: Stroke) {
+    fun onStrokeCommitted(stroke: Stroke): ScribbleGesture? {
         onBeforeMutation()
         val currentList = _strokes.value
         _strokes.value = currentList.adding(stroke)
         invalidateBoundsIndex()
         _quadtree.value.insert(stroke)  // in-place, без эмита
 
-        // Scribble-erase: ручка удаляет штрихи, которые перечеркнула несколько раз,
-        // причём сам штрих-перечёркивание тоже исчезает. Всё — в тот же undo-шаг,
-        // что и сам штрих (история уже записана выше). Дешёвый предфильтр
-        // looksLikeScribble отсекает обычные штрихи письма, чтобы не гонять
-        // дорогой поиск пересечений на каждом коммите.
-        if (scribbleEraseEnabled() && stroke.brush.type == BrushType.BALLPOINT &&
-            StrokeCrossing.looksLikeScribble(stroke.points)
-        ) {
-            val candidates = ArrayList<Stroke>(16)
-            _quadtree.value.query(stroke.bounds, candidates)
-            val crossedIds = StrokeCrossing.findCrossedIds(stroke, candidates)
+        // Удаление целей и самого жеста входит в тот же шаг истории.
+        val gesture = if (scribbleEraseEnabled() && stroke.brush.type == BrushType.BALLPOINT) {
+            StrokeCrossing.recognize(stroke)
+        } else null
+        if (gesture != null) {
+            val crossedIds = StrokeCrossing.findCrossedIds(stroke, _quadtree.value, gesture)
             if (crossedIds.isNotEmpty()) {
                 removeStrokesInternal(crossedIds + stroke.id)
             }
         }
 
         onContentChanged()
+        return gesture
     }
 
     private fun removeStrokesInternal(ids: Set<Long>) {

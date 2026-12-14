@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.viewControllers
+package com.infinitecanvas.board.presentation.screen.board.controller
 
 import android.net.Uri
 import android.util.Log

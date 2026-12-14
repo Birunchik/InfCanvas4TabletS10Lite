@@ -28,10 +28,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.infinitecanvas.board.domain.port.ImageStore
-import com.infinitecanvas.board.presentation.screen.board.huds.BoardBottomHud
-import com.infinitecanvas.board.presentation.screen.board.huds.BoardHeaderBar
-import com.infinitecanvas.board.presentation.screen.board.huds.BoardTopBar
-import com.infinitecanvas.board.presentation.screen.board.huds.CanvasLayer
+import com.infinitecanvas.board.presentation.screen.board.hud.BoardBottomHud
+import com.infinitecanvas.board.presentation.screen.board.hud.BoardHeaderBar
+import com.infinitecanvas.board.presentation.screen.board.hud.BoardTopBar
+import com.infinitecanvas.board.presentation.screen.board.hud.CanvasLayer
 import kotlin.math.roundToInt
 
 // Экран — «склейка» ViewModel и HUD: собственного состояния не хранит, поэтому

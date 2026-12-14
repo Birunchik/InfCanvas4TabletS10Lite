@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.viewControllers
+package com.infinitecanvas.board.presentation.screen.board.controller
 
 import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.Stroke
@@ -72,6 +72,31 @@ class BoardStrokeControllerScribbleEraseTest {
         c.onStrokeCommitted(zigzag(2L))
 
         // Перечёркнутый штрих И сам штрих-перечёркивание исчезают.
+        assertEquals(emptyList<Long>(), c.strokes.value.map { it.id })
+    }
+
+    @Test
+    fun `scribbling across lim removes the dot above the gesture bounds`() {
+        val c = controller(scribbleEraseEnabled = true)
+        fun draw(id: Long, vararg points: Pair<Int, Int>) {
+            c.onStrokeCommitted(Stroke.create(id, points.map { (x, y) ->
+                StrokePoint(x.toDouble(), y.toDouble(), 1f)
+            }, Brush()))
+        }
+        draw(1, 10 to 0, 10 to 100)
+        draw(2, 35 to 40, 35 to 100)
+        draw(3, 35 to 20)
+        draw(4, 55 to 100, 55 to 40, 70 to 40, 70 to 100, 70 to 40, 85 to 40, 85 to 100)
+        draw(5, 0 to 35, 100 to 35, 100 to 45, 0 to 45, 0 to 65, 100 to 65, 100 to 85, 0 to 85)
+
+        assertEquals(emptyList<Long>(), c.strokes.value.map { it.id })
+    }
+
+    @Test
+    fun `a tap between passes is erased even when no line is crossed`() {
+        val c = controller(scribbleEraseEnabled = true)
+        c.onStrokeCommitted(Stroke.create(1L, listOf(StrokePoint(20.0, 40.0, 1f)), Brush()))
+        c.onStrokeCommitted(zigzag(2L))
         assertEquals(emptyList<Long>(), c.strokes.value.map { it.id })
     }
 

@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.huds
+package com.infinitecanvas.board.presentation.screen.board.hud
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

@@ -1,16 +1,26 @@
-package com.infinitecanvas.board.presentation.screen.board.huds
+package com.infinitecanvas.board.presentation.screen.board.hud
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import com.infinitecanvas.board.domain.spatial.ScribbleGesture
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.presentation.canvas.BoardImageCache
 import com.infinitecanvas.board.presentation.canvas.InfiniteCanvasView
 import com.infinitecanvas.board.presentation.screen.board.BoardViewModel
+import com.infinitecanvas.feature.board.BuildConfig
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun CanvasLayer(
@@ -53,6 +63,7 @@ internal fun CanvasLayer(
         )
     }
 
+    var preview by remember(boardId) { mutableStateOf<ScribbleGesture?>(null) }
     InfiniteCanvasView(
         boardId = boardId,
         isZoomLocked = isZoomLocked,
@@ -77,7 +88,10 @@ internal fun CanvasLayer(
         allowFingerDrawing = false,
         onCanvasViewportSizeChanged = viewModel::updateCanvasViewportSize,
         nextStrokeId = viewModel::nextStrokeId,
-        onStrokeCommitted = viewModel::onStrokeCommitted,
+        onStrokeCommitted = { stroke ->
+            val gesture = viewModel.onStrokeCommitted(stroke)
+            if (BuildConfig.DEBUG) preview = gesture
+        },
         onEraseStrokes = viewModel::eraseStrokesByIds,
         onStrokesSelected = viewModel::selectStrokes,
         onLassoSelectionCommitted = viewModel::commitLassoSelection,
@@ -89,4 +103,26 @@ internal fun CanvasLayer(
         onEraseSessionEnd = viewModel::endEraseSession,
         onTransform = viewModel::onTransform
     )
+
+    // В отладочной сборке кратко показываем ту же маску, по которой выбирались штрихи.
+    if (BuildConfig.DEBUG) preview?.let { mask ->
+        LaunchedEffect(mask) {
+            delay(650)
+            preview = null
+        }
+        val outline = remember(mask, viewportState) {
+            val path = Path()
+            with(viewportState) {
+                mask.forEachStrip { ax, ay, bx, by, cx, cy, dx, dy ->
+                    path.moveTo(worldToScreenX(ax), worldToScreenY(ay))
+                    path.lineTo(worldToScreenX(bx), worldToScreenY(by))
+                    path.lineTo(worldToScreenX(cx), worldToScreenY(cy))
+                    path.lineTo(worldToScreenX(dx), worldToScreenY(dy))
+                    path.close()
+                }
+            }
+            path
+        }
+        Canvas(Modifier.fillMaxSize()) { drawPath(outline, Color(0x40EF3333)) }
+    }
 }

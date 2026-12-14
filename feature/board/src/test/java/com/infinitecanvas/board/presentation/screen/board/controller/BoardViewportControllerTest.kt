@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.viewControllers
+package com.infinitecanvas.board.presentation.screen.board.controller
 
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds

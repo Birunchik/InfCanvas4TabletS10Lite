@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.huds
+package com.infinitecanvas.board.presentation.screen.board.hud
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable

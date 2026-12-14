@@ -65,9 +65,7 @@ class BoardViewModelTest {
         vm = ViewModelProvider.create(store, factory)[BoardViewModel::class.java]
     }
 
-    // store.clear() намеренно не в tearDown: onCleared() при hasUnsavedChanges=true
-    // сам вызовет flushSaveAndThumbnail и добавит saveCalls в тестах, которым он
-    // не нужен. Тест 4 вызывает store.clear() явно — это его сценарий.
+    // Tests explicitly clear the store when they need to exercise the final save.
 
     // ── Тест 1: openBoard-guard ──
     @Test
@@ -103,6 +101,42 @@ class BoardViewModelTest {
         advanceTimeBy(600.milliseconds) // t=2600 > 2500 — job2 срабатывает
         assertEquals(1, repository.saveCalls.size)
         assertEquals(2, repository.saveCalls[0].strokes.size)
+    }
+
+    @Test
+    fun clearAfterOlderSaveCompletes_preservesNewerEdit() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        vm.onStrokeCommitted(sampleStroke(1L))
+        advanceUntilIdle()
+        vm.onStrokeCommitted(sampleStroke(2L))
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(1L), repository.saveCalls.single().strokes.map { it.id })
+
+        store.clear()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L), repository.saveCalls.last().strokes.map { it.id })
+    }
+
+    @Test
+    fun flushIncludesEditMadeWhileFirstSnapshotWasWriting() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        vm.onStrokeCommitted(sampleStroke(1L))
+        vm.flushSaveAndThumbnail()
+        runCurrent()
+        vm.onStrokeCommitted(sampleStroke(2L))
+        store.clear()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2), repository.saveCalls.map { it.strokes.size })
     }
 
     // ── Тест 3: двойной flush ──

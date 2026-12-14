@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.screen.board.huds
+package com.infinitecanvas.board.presentation.screen.board.hud
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas

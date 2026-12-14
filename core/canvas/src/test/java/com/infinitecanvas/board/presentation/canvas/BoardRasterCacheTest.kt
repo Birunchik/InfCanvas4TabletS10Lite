@@ -5,6 +5,9 @@ import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
+import com.infinitecanvas.board.presentation.canvas.raster.BoardRasterCache
+import com.infinitecanvas.board.presentation.canvas.raster.RasterCoordinator
+import com.infinitecanvas.board.presentation.canvas.raster.RasterMode
 import com.infinitecanvas.board.testing.BrushFixtures
 import com.infinitecanvas.board.testing.StrokeRealFixtures
 import kotlin.coroutines.CoroutineContext
@@ -244,5 +247,53 @@ class BoardRasterCacheTest {
         dispatcher.runNext() // second достроился, но уже устарел
         assertNotNull("актуальный first должен остаться в кэше", cache.cachedFor(first))
         assertNull("устаревший second не должен вытеснить актуальный first", cache.cachedFor(second))
+    }
+
+    @Test
+    fun returningToInFlightRequestPublishesIt() {
+        val dispatcher = QueuedDispatcher()
+        val cache = newCache(dispatcher)
+        val a = listOf(dot(1, 50.0, 50.0, WorldBounds(0.0, 0.0, 1000.0, 1000.0)))
+        cache.request(a, 1.0)
+        cache.request(a, 2.0)
+        cache.request(a, 1.0)
+        dispatcher.runNext()
+        assertNotNull(cache.cachedFor(a))
+    }
+
+    @Test
+    fun onlyAppendedOrdinaryInkMayOverlayExistingRaster() {
+        val dispatcher = QueuedDispatcher()
+        val cache = newCache(dispatcher)
+        val a = dot(1, 50.0, 50.0, WorldBounds(0.0, 0.0, 100.0, 100.0))
+        val b = a.copy(id = 2L)
+        val first = listOf(a)
+        cache.request(first, 1.0)
+        dispatcher.runNext()
+        val added = listOf(a, b)
+        cache.request(added, 1.0)
+        assertSame(cache.cachedFor(first), cache.prefixFor(added))
+        assertEquals(1, cache.prefixSize)
+        val marker = listOf(a, b.copy(brush = BrushFixtures.brush(BrushType.HIGHLIGHTER)))
+        cache.request(marker, 1.0)
+        assertNull(cache.prefixFor(marker))
+        val moved = listOf(a.translated(10.0, 20.0), b)
+        cache.request(moved, 1.0)
+        assertNull(cache.prefixFor(moved))
+    }
+
+    @Test
+    fun retainedWorldRasterSurvivesTileExcursionDuringZoom() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val coordinator = RasterCoordinator(scope, Dispatchers.Unconfined)
+        val strokes = listOf(dot(1, 50.0, 50.0, WorldBounds(0.0, 0.0, 6000.0, 1000.0)))
+        val tree = com.infinitecanvas.board.domain.spatial.Quadtree.build(strokes)
+        val size = androidx.compose.ui.unit.IntSize(400, 200)
+        coordinator.world.request(strokes, 0.2)
+        val original = coordinator.world.cachedFor(strokes)
+        assertNotNull(original)
+        coordinator.request(RasterMode.TILES, strokes, tree,
+            com.infinitecanvas.board.domain.model.ViewportState(scale = 1.0), size, true)
+        assertSame(original, coordinator.world.cachedFor(strokes))
     }
 }

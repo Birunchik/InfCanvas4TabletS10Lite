@@ -1,7 +1,5 @@
 package com.infinitecanvas.board.presentation.canvas
 
-import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
-
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -15,6 +13,11 @@ import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.raster.ReleaseGrace
+import com.infinitecanvas.board.presentation.canvas.raster.SelectionDragBackground
+import com.infinitecanvas.board.presentation.canvas.raster.visibleStrokesFor
+import com.infinitecanvas.board.presentation.canvas.raster.worldBoundsOf
 import com.infinitecanvas.board.presentation.canvas.renderer.drawDraggedSelection
 import com.infinitecanvas.board.testing.BrushFixtures
 import com.infinitecanvas.board.testing.StrokeRealFixtures
@@ -364,5 +367,54 @@ class SelectionDragBackgroundTest {
             )
         }
         assertFalse(hasInk(bitmap.asAndroidBitmap(), 30, 30, radius = 4))
+    }
+
+    @Test
+    fun offscreenPartOfSelectionCanBeDraggedIntoView() {
+        val selection = newBackground().rasterFor(
+            listOf(dot(1, 50.0, 50.0), dot(2, 250.0, 50.0)),
+            setOf(1L, 2L), ViewportState(scale = 1.0), 200, 100
+        )!!.selection!!
+        assertTrue(hasInk(selection.image.asAndroidBitmap(), 250 - selection.left, 50 - selection.top))
+    }
+
+    @Test
+    fun graceKeepsBuffersAliveUntilItsLastReaderReleasesThem() {
+        val cache = newBackground()
+        val viewport = ViewportState()
+        val strokes = listOf(dot(1, 50.0, 50.0), dot(2, 150.0, 50.0))
+        val first = cache.rasterFor(strokes, setOf(1L), viewport, 200, 100)!!
+        val grace = ReleaseGrace()
+        grace.capture(first, 1.0, 1.0, viewport, 200, 100, setOf(1L))
+        cache.clear()
+        val second = cache.rasterFor(strokes, setOf(2L), viewport, 200, 100)!!
+        assertNotSame(first.image.asAndroidBitmap(), second.image.asAndroidBitmap())
+        assertTrue(hasInk(grace.sceneImage!!.asAndroidBitmap(), 150, 50))
+        grace.clear()
+        cache.clear()
+        val third = cache.rasterFor(strokes, setOf(2L), viewport, 200, 100)!!
+        assertSame(first.image.asAndroidBitmap(), third.image.asAndroidBitmap())
+        assertFalse(hasInk(third.image.asAndroidBitmap(), 150, 50))
+    }
+
+    @Test
+    fun shrinkScalesCameraOffsetAndGeometryTogether() {
+        val scene = newBackground().rasterFor(
+            listOf(dot(1, 400.0, 200.0)), emptySet(),
+            ViewportState(600.0, 300.0, 1.0), 4000, 4000
+        )!!.image.asAndroidBitmap()
+        assertEquals(2000, scene.width)
+        assertTrue(hasInk(scene, 500, 250))
+        assertFalse(hasInk(scene, 800, 400))
+    }
+
+    @Test
+    fun fullySelectedBoardDoesNotAllocateAScreenSizedEmptyBackdrop() {
+        val scene = newBackground().rasterFor(
+            listOf(dot(1, 10.0, 20.0)), setOf(1L), ViewportState(), 2112, 1320
+        )!!
+        assertEquals(1, scene.image.width)
+        assertEquals(1, scene.image.height)
+        assertNotNull(scene.selection)
     }
 }

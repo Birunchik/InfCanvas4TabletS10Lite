@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.CropRect
@@ -20,7 +22,6 @@ import com.infinitecanvas.board.presentation.canvas.CanvasGestureHandler
 // всё равно work; выносим, чтобы draw-фаза их не конструировала.
 private val ColorSelectionBlue = Color(0xFF1B6EF3)
 private val ColorSelectionFill = Color(0x141B6EF3)
-private val ColorSelectionBorder = Color(0xFF276DE8)
 private val ColorEraserCursor = Color(0x33838383)
 private val ColorEraserCursorBorder = Color(0xFF6E6E6E)
 private val ColorCropDim = Color(0x66000000)
@@ -38,6 +39,9 @@ internal fun DrawScope.drawScreenOverlays(
     cropImageId: Long?,
     cropInnerRect: CropRect,
     screenDashEffect: PathEffect,
+    outline: SelectionOutline,
+    dragDx: Double,
+    dragDy: Double,
     imageHandleCorners: FloatArray
 ) {
     // 1. HUD выделенной фотографии (рамка + маркеры). В crop-режиме вместо неё
@@ -95,10 +99,10 @@ internal fun DrawScope.drawScreenOverlays(
     // 2. HUD лассо-выделения штрихов
     if (selectionBounds != null && selectedStrokeIds.isNotEmpty()) {
         // К bounds прибавляем текущий драг: модель ещё не обновлена, а рамка должна ехать вместе со штрихами.
-        val left = viewportState.worldToScreenX(selectionBounds.minX + gestureHandler.selectionDragDx)
-        val top = viewportState.worldToScreenY(selectionBounds.minY + gestureHandler.selectionDragDy)
-        val right = viewportState.worldToScreenX(selectionBounds.maxX + gestureHandler.selectionDragDx)
-        val bottom = viewportState.worldToScreenY(selectionBounds.maxY + gestureHandler.selectionDragDy)
+        val left = viewportState.worldToScreenX(selectionBounds.minX + dragDx)
+        val top = viewportState.worldToScreenY(selectionBounds.minY + dragDy)
+        val right = viewportState.worldToScreenX(selectionBounds.maxX + dragDx)
+        val bottom = viewportState.worldToScreenY(selectionBounds.maxY + dragDy)
         val boxSize = Size((right - left).coerceAtLeast(1f), (bottom - top).coerceAtLeast(1f))
 
         drawRect(
@@ -106,12 +110,9 @@ internal fun DrawScope.drawScreenOverlays(
             topLeft = Offset(left, top),
             size = boxSize
         )
-        drawRect(
-            color = ColorSelectionBorder,
-            topLeft = Offset(left, top),
-            size = boxSize,
-            style = Stroke(width = 2f, pathEffect = screenDashEffect)
-        )
+        drawIntoCanvas {
+            outline.draw(it.nativeCanvas, left, top, right, bottom, size.width, size.height)
+        }
     }
 
     // 3. Crop-рамка (модальный режим обрезки): затемняем область вне выбранного прямоугольника,

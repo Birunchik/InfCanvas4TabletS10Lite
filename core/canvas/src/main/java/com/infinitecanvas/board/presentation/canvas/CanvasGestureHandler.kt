@@ -1,7 +1,5 @@
 package com.infinitecanvas.board.presentation.canvas
 
-import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
-
 import android.view.MotionEvent
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +16,7 @@ import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.spatial.Quadtree
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 import com.infinitecanvas.board.presentation.canvas.gestures.ImageGestureHandler
 import com.infinitecanvas.board.presentation.canvas.gestures.LassoGestureHandler
 import com.infinitecanvas.board.presentation.canvas.gestures.SelectionGestureHandler

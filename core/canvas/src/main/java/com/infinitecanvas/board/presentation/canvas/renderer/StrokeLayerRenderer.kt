@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
-import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 
 // Бюджет отрисовываемых штрихов на кадр. При превышении порог minScreenSizePx растёт
@@ -60,50 +59,6 @@ internal fun DrawScope.drawStrokeLayers(
             drawCachedGeometry(pathCache.getOrBuild(stroke))
         }
     }
-}
-
-/**
- * Рисует штрихи, пересекающие [worldRect], в обычном порядке (highlighter'ы первыми).
- *
- * Нужен для полос, вскрывшихся из-под экранного растра: `clipRect` уже ограничивает
- * вывод, а эта функция не гоняет drawPath для штрихов, которых в полосе нет.
- */
-internal fun DrawScope.drawStrokeLayersInWorldRect(
-    visibleStrokes: List<Stroke>,
-    pathCache: StrokeGeometryCache,
-    scale: Float,
-    minScreenSizePx: Float,
-    worldRect: WorldBounds
-) {
-    val effectiveMinSizePx = adaptiveMinScreenSizePx(
-        visibleCount = visibleStrokes.size,
-        baseSizePx = minScreenSizePx
-    )
-    for (i in visibleStrokes.indices) {
-        val stroke = visibleStrokes[i]
-        if (stroke.brush.type == BrushType.HIGHLIGHTER &&
-            strokeIntersects(stroke, worldRect) &&
-            isVisibleOnScreen(stroke, scale, effectiveMinSizePx)
-        ) {
-            drawCachedGeometry(pathCache.getOrBuild(stroke))
-        }
-    }
-    for (i in visibleStrokes.indices) {
-        val stroke = visibleStrokes[i]
-        if (stroke.brush.type != BrushType.HIGHLIGHTER &&
-            strokeIntersects(stroke, worldRect) &&
-            isVisibleOnScreen(stroke, scale, effectiveMinSizePx)
-        ) {
-            drawCachedGeometry(pathCache.getOrBuild(stroke))
-        }
-    }
-}
-
-private fun strokeIntersects(stroke: Stroke, rect: WorldBounds): Boolean {
-    val bounds = stroke.bounds
-    if (bounds.maxX < rect.minX || bounds.minX > rect.maxX) return false
-    if (bounds.maxY < rect.minY || bounds.minY > rect.maxY) return false
-    return true
 }
 
 /**

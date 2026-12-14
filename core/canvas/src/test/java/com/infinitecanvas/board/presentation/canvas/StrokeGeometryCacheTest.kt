@@ -1,12 +1,11 @@
 package com.infinitecanvas.board.presentation.canvas
 
-import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
-
 
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 import com.infinitecanvas.board.testing.BrushFixtures
 import com.infinitecanvas.board.testing.StrokeRealFixtures
 import org.junit.Assert.assertEquals

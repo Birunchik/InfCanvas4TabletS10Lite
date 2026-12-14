@@ -4,6 +4,8 @@ import android.util.Log
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.spatial.Quadtree
+import com.infinitecanvas.board.presentation.canvas.raster.BoardRasterCache
+import com.infinitecanvas.board.presentation.canvas.raster.worldBoundsOf
 import java.util.Locale
 
 internal const val SCENE_PERF_TAG = "InfCanvasPerf"
@@ -13,8 +15,7 @@ internal const val SCENE_PERF_TAG = "InfCanvasPerf"
  *
  * `dumpsys gfxinfo` не говорит, при каком масштабе и плотности штрихов получены цифры,
  * поэтому фазы A/B/C невозможно сравнить между прогонами. Во время жеста
- * `InfiniteCanvasView` пишет такую строку в logcat (раз в 500 мс), а
- * `build/profiling/measure.ps1` складывает её рядом с `gfxinfo`.
+ * `InfiniteCanvasView` пишет такую строку в logcat (раз в 500 мс).
  *
  * Включается системным свойством (по умолчанию выключено, в release ничего не пишется):
  * `adb shell setprop log.tag.InfCanvasPerf DEBUG`.
@@ -32,8 +33,8 @@ internal fun logScenePerf(line: String) {
  * Форматирует строку контекста. Чистая функция — на ней держится юнит-тест.
  *
  * `rasterAllowed` — политика `BoardRasterCache.canRasterize` включила мировой растр;
- * `screenRasterAllowed` — разрешён экранный растр (большая доска/зум 0.55–0.95);
- * `lodWidthPx`/`screenWidthPx` — ширина готового растра (`null`, пока не собран);
+ * `screenRasterAllowed` — разрешены тайлы;
+ * `lodWidthPx`/`screenWidthPx` — ширина LOD или покрытого тайлами экрана;
  * `dragRasterReady` — готов ли фон драга (актуально только при `dragging`);
  * `graceActive` — показывается ли снимок «грациозного отпускания».
  */
@@ -53,7 +54,7 @@ internal fun formatScenePerfLine(
         dragging && dragRasterReady -> "drag-raster"
         dragging -> "drag-vector"
         lodWidthPx != null -> "lod"
-        screenWidthPx != null -> "screen-raster"
+        screenWidthPx != null -> "tiles"
         graceActive -> "grace"
         rasterAllowed || screenRasterAllowed -> "raster-pending"
         else -> "vector"

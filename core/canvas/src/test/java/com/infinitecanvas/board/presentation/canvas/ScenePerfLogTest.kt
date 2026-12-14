@@ -85,7 +85,7 @@ class ScenePerfLogTest {
     fun `screen raster and grace modes are distinguishable`() {
         assertEquals(
             "scale=0.700 visible=600 selected=0 dragging=false raster=false screen=true " +
-                "lod=none screenPx=1728 dragRaster=false grace=false mode=screen-raster",
+                "lod=none screenPx=1728 dragRaster=false grace=false mode=tiles",
             formatScenePerfLine(0.7, 600, 0, false, false, true, null, 1728, false, false)
         )
         assertEquals(

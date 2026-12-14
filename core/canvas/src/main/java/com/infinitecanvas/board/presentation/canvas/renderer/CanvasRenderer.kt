@@ -15,9 +15,8 @@ import com.infinitecanvas.board.presentation.canvas.geometry.CachedStrokeGeometr
 import com.infinitecanvas.board.domain.model.BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG
 import java.util.concurrent.ConcurrentHashMap
 
-// Общий Paint для saveLayer: его alpha мутируется перед каждым highlighter'ом,
-// поэтому опираться на это поле между вызовами нельзя.
-private val highlighterLayerPaint = Paint()
+// Main and raster workers mutate alpha independently.
+private val layerPaint = ThreadLocal.withInitial { Paint() }
 
 // Chisel-матрица: растягивает путь по Y в 4.5 раза в системе, повёрнутой на угол
 // HIGHLIGHTER_CHISEL_ANGLE_DEG, а при отрисовке масштаб сжимается обратно той же
@@ -62,6 +61,7 @@ internal fun DrawScope.drawCachedGeometry(geom: CachedStrokeGeometry) {
         // в draw-фазе аллокации запрещены), здесь только чтение из кэша.
         val layerBounds = geom.layerBounds!!
         val opaqueColor = geom.opaqueColor!!
+        val highlighterLayerPaint = checkNotNull(layerPaint.get())
         highlighterLayerPaint.alpha = geom.color.alpha
 
         // saveLayer на каждый highlighter дорог (отдельный слой), но без него полупрозрачный штрих

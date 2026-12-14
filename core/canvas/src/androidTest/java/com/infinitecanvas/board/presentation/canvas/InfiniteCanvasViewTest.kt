@@ -16,6 +16,7 @@ import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CanvasTool
 import com.infinitecanvas.board.domain.model.Stroke
+import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.spatial.Quadtree
@@ -77,6 +78,8 @@ class InfiniteCanvasViewTest {
     @Composable
     private fun CanvasUnderTest(
         modifier: Modifier = Modifier,
+        camera: ViewportState = viewport,
+        strokes: List<Stroke> = emptyList(),
         backgroundColor: Color = Color(0xFFF8F9FA),
         activeTool: CanvasTool = CanvasTool.BRUSH,
         activeBrush: Brush = Brush(),
@@ -89,7 +92,8 @@ class InfiniteCanvasViewTest {
         InfiniteCanvasView(
             quadtree = quadtree,
             boardId = 1L,
-            viewportState = viewport,
+            viewportState = camera,
+            allStrokes = strokes,
             images = images,
             selectedImageId = null,
             imageCache = imageCache,
@@ -113,6 +117,53 @@ class InfiniteCanvasViewTest {
             modifier = modifier,
             backgroundColor = backgroundColor
         )
+    }
+
+    /** Run this method alone for comparable CanvasSample logs. No user boards are opened. */
+    @Test
+    fun rasterPanZoom() {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val strokes = List(4800) { i ->
+            val x = (i % 120) * 55.0
+            val y = (i / 120) * 36.0
+            Stroke.create(
+                id = i + 1L,
+                points = List(16) { p ->
+                    StrokePoint(x + p * 3, y + p % 5 * 4, 0.5f)
+                },
+                brush = Brush()
+            )
+        }
+        quadtree = Quadtree.build(strokes)
+        val camera = mutableStateOf(ViewportState(scale = 1.0))
+        compose.setContent { CanvasUnderTest(camera = camera.value, strokes = strokes) }
+        compose.waitForIdle()
+        fun sample(command: String): String {
+            val fd = instrumentation.uiAutomation.executeShellCommand(
+                "dumpsys $command"
+            )
+            return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().useLines {
+                lines -> lines.filter { line ->
+                    "Janky frames:" in line || "90th percentile:" in line ||
+                        "TOTAL PSS:" in line || "Total frames rendered:" in line
+                }.joinToString()
+            }
+        }
+        val pid = android.os.Process.myPid()
+        sample("gfxinfo $pid reset")
+        repeat(180) { i ->
+            compose.runOnIdle {
+                val step = if (i < 90) i else 179 - i
+                camera.value = ViewportState(
+                    offsetX = -step * 29.0,
+                    offsetY = -80.0,
+                    scale = 1.0 + step / 150.0
+                )
+            }
+        }
+        compose.waitForIdle()
+        android.util.Log.i("CanvasSample", sample("gfxinfo $pid") + sample("meminfo $pid"))
+        compose.onRoot().assertExists()
     }
 
     // ---------- 1. Базовая композиция ----------

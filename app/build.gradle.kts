@@ -26,6 +26,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Dedicated sandbox for opt-in device profiling, never replaces the user's app.
+            if (providers.gradleProperty("profileBoards").orNull == "true") {
+                applicationIdSuffix = ".profiling"
+            }
+        }
         release {
             optimization {
                 enable = true

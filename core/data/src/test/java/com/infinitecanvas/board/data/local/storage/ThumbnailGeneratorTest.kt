@@ -39,6 +39,15 @@ class ThumbnailGeneratorTest {
     }
 
     @Test
+    fun generatedPreviewIsRemovedWhenLastStrokeIsDeleted() = runTest {
+        val path = generator.generateAndSave(boardId, listOf(testStroke(id = 1L)), emptyList())
+        val preview = File(requireNotNull(path))
+        assertThat(preview.exists()).isTrue()
+        assertThat(generator.generateAndSave(boardId, emptyList(), emptyList())).isNull()
+        assertThat(preview.exists()).isFalse()
+    }
+
+    @Test
     fun `empty board returns null`() = runTest {
         val result = generator.generateAndSave(boardId, emptyList(), emptyList())
         assertThat(result).isNull()

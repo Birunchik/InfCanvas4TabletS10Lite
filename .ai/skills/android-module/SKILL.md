@@ -38,8 +38,8 @@ in `BoardFileStorage`), not `ordinal`. Codes must not be changed.
 5. `core/canvas/.../StrokeGeometryCache.kt` — `buildGeometry` and all places with width
    (width is taken only via `Brush.calculateWidth`, don't duplicate the formula).
 6. `core/canvas/.../renderer/CanvasRenderer.kt` — how to draw (Stroke/Fill/own layers).
-7. `feature/board/.../viewControllers/BoardToolController.kt` — `selectBrushType` (default opacity).
-8. `feature/board/.../huds/BoardTopBar.kt` — chip in `BrushSelector`.
+7. `feature/board/.../controller/BoardToolController.kt` — `selectBrushType` (default opacity).
+8. `feature/board/.../hud/BoardTopBar.kt` — chip in `BrushSelector`.
 9. `feature/board/src/main/res/values/strings.xml` — label `brush_*`.
 10. `core/data/.../storage/ThumbnailGenerator.kt` — how the brush looks in the preview (if different).
 
@@ -52,8 +52,8 @@ in `BoardFileStorage`), not `ordinal`. Codes must not be changed.
 2. `core/canvas/.../CanvasGestureHandler.kt` — place in the priorities (`detectCanvasGestures`)
    **and** a separate `handleXxx` following the pattern of `handleLassoGesture`.
 3. `core/canvas/.../gestures/CanvasGestures.kt` — low-level helpers (point accumulation, hit-test).
-4. `feature/board/.../viewControllers/BoardToolController.kt` — `selectXxx()` + `onClearSelectionRequested`.
-5. HUD: `huds/BoardTopBar.kt` or `huds/BoardBottomHud.kt`.
+4. `feature/board/.../controller/BoardToolController.kt` — `selectXxx()` + `onClearSelectionRequested`.
+5. HUD: `hud/BoardTopBar.kt` or `hud/BoardBottomHud.kt`.
 6. Rendering: a new file in `core/canvas/.../renderer/` + a call in `InfiniteCanvasView` **in the correct layer**.
 7. Frame state buffers — in `renderer/CanvasRenderState.kt` (otherwise allocations in draw).
 
@@ -66,7 +66,7 @@ state through lambda providers (`activeTool()`, `viewportState()`), not from the
 2. **Format** — `core/data/.../BoardFileStorage.kt`: new fields at the end, `FORMAT_VERSION++`,
    `writeInt(count)` before the list (as for `strokes`/`images`), reading old versions with a default.
 3. **Repository** — `core/domain/repository/BoardRepository.kt` + `core/data/repository/BoardRepositoryImpl.kt`.
-4. **State** — a new `XxxController` in `feature/board/.../viewControllers/` following the pattern of
+4. **State** — a new `XxxController` in `feature/board/.../controller/` following the pattern of
    `BoardImageController` (StateFlow + mutations + `onContentChanged()`); register
    in `BoardViewModel` and proxy.
 5. **Rendering** — `core/canvas/.../renderer/`; layer order in `InfiniteCanvasView`.

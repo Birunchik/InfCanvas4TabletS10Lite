@@ -10,8 +10,7 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 ├── AGENTS.md                 ← you are here: rules and pitfalls
 ├── docs/
 │   ├── PROJECT_MAP.md        modules, layers, dependency graph, "where to put what"
-│   ├── TESTING.md            what to test with and how
-│   └── PERFORMANCE_PLAN.md   rendering perf: diagnosis + optimization plan (P0–P4)
+│   └── TESTING.md            what to test with and how
 └── skills/
     ├── android-module/
     │   └── SKILL.md          procedures: new brush / tool / object / format
@@ -133,7 +132,7 @@ loaded by name instead of by path.
   `StandardTestDispatcher` + `advanceTimeBy`, not `Unconfined`.
 - **`:core:canvas` androidTest** use `FakeImageStore` from `:core:testing`, not the
   real `ImageAssetStorage` (otherwise the test pulls in `:core:data`).
-- **Unified undo/redo** — history lives in `BoardViewModel` (`undoStack`/`redoStack` of
+- **Unified undo/redo** — history lives in `BoardHistory` owned by `BoardViewModel` (`undoStack`/`redoStack` of
   `BoardSnapshot(strokes, images, selectedStrokeIds)`), not in the controllers. Controllers call
   `onBeforeMutation()` (→ `recordHistory`) **before** mutating; `BoardSnapshot` holds `PersistentList`
   references, so snapshots are cheap. Don't reintroduce per-controller `undoStack`s; `undo()`/`redo()`

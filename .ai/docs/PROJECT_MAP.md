@@ -12,7 +12,7 @@ The numbers (files/lines) are a snapshot as of the last update date; verify with
 |---|---|---|---|
 | `:app` | Android application | `MainActivity`, `AppContainer.kt`, `AppNavHost.kt`, manifest, icons, backup/file_paths, smoke tests | `MainActivity` → `AppNavHost` |
 | `:core:domain` | Android library (no Compose/Room) | `model/` (`BoardSettings`, `AppSettings`, `CropRect`, `BoardSortOrder`/`sortedForDisplay`), `spatial/` (`Quadtree`, `LassoSelector`, `StrokeCrossing`), `repository/` (`BoardRepository`), `port/` (`ImageStore`, `BoardThumbnailer`, `AppSettingsStore`) | Kotlin classes and interfaces |
-| `:core:data` | Android library (Room + files) | `local/db/` (Room), `local/storage/` (`BoardFileStorage`, `ImageAssetStorage`, `ThumbnailGenerator`, `AppSettingsStoreImpl`), `repository/BoardRepositoryImpl` | port implementations; created in `AppContainer` |
+| `:core:data` | Android library (Room + files) | `local/db/` (Room), `local/storage/` (`BoardFileStorage`, `ImageAssetStorage`, `ThumbnailGenerator` (ThumbnailRenderer + ThumbnailStrokeRenderer), `BoardTransferImpl` (BoardArchiveReader, BoardArchiveWriter, BoardImportService), `AppSettingsStoreImpl`), `repository/BoardRepositoryImpl` | port implementations; created in `AppContainer` |
 | `:core:canvas` | Android library (Compose) | `InfiniteCanvasView`, `gestures/` (`StylusButtonManager` — hover + air delete), `renderer/`, `StrokeGeometryCache`, `BoardImageCache` | `InfiniteCanvasView`, `BoardImageCache`, `ImageDecoder`, `computeSelectionWorldBounds` |
 | `:core:designsystem` | Android library (Compose) | `presentation/theme/ui/` (`Theme`, `Color`, `Type`), `colors.xml`, `themes.xml`, `app_name` | `InfCanvasTheme`, theme resources |
 | `:core:testing` | Android library | `FakeBoardRepository`, `FakeImageStore`, `FakeBoardThumbnailer`, `FakeAppSettingsStore`, `MainDispatcherRule`, `FakeClock`, `*Fixtures` | test fixtures (only `testImplementation`/`androidTestImplementation`) |
@@ -74,13 +74,13 @@ It also runs in the CI `boundaries` job.
   `StrokeCrossing` (proper-spelling segment crossings for scribble-erase), `CropRect`
   (normalized non-destructive crop), `BoardSettings` (per-board palette/brush size, persisted in the board
   file), `AppSettings` + `AppSettingsStore` (app-global feature flags).
-- **Canvas:** `InfiniteCanvasView` (a single Canvas, layer order), `CanvasGestureHandler`
+- **Canvas:** `InfiniteCanvasView` (StaticCanvasLayer + DynamicCanvasLayer, CanvasEffects), `CanvasGestureHandler`
   (gesture priorities matter; `internal`), `CanvasRenderState` (allocation-free buffers),
   `StrokeGeometryCache` (`internal`), `StylusButtonManager` (eraser/lasso hover cursors + air select/delete),
   `ImageGestureHandler` (image drag/resize + crop corners), `OverlayRenderer` (selection/eraser/lasso/crop overlays).
 - **Screens:** `BoardRoute` → `BoardViewModel` (unified undo/redo history of strokes+images+selection,
-  crop state, app settings) + 4 controllers (stroke/image/tool/viewport); `HomeRoute` → `HomeViewModel`
-  (filter, search, `BoardSortOrder`, multi-select `selectionMode`, app settings + one-shot events
+  crop state, app settings) + `BoardHistory`, `BoardSaveCoordinator` and 5 controllers (stroke/image/tool/viewport/crop); `HomeRoute` → `HomeViewModel`
+  (filter, search, `BoardSortOrder`, multi-select `HomeSelection`, app settings + one-shot events
   for navigation/errors). The board order is computed by the domain: `sortedForDisplay(BoardSortOrder)`.
 
 ## 5. Storage contracts

@@ -1,5 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
+
 
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke

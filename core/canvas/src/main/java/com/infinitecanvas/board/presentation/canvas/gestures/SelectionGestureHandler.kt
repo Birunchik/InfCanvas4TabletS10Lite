@@ -4,7 +4,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.presentation.canvas.CanvasInteractionState
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 
 internal class SelectionGestureHandler(
     private val viewportState: () -> ViewportState,

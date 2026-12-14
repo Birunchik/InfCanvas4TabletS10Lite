@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.canvas
+package com.infinitecanvas.board.presentation.canvas.geometry
 
 import kotlin.math.max
 

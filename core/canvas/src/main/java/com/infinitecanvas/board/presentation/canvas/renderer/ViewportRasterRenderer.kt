@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.IntSize
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 import com.infinitecanvas.board.presentation.canvas.ViewportRaster
 import kotlin.math.abs
 import kotlin.math.max

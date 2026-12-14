@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 
 // Бюджет отрисовываемых штрихов на кадр. При превышении порог minScreenSizePx растёт
 // линейно, ограничивая число drawPath и пересборок Path при отдалении. Замер на доске

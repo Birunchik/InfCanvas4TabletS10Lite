@@ -1,5 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
+
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas

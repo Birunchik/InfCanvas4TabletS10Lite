@@ -17,7 +17,7 @@ import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.spatial.Quadtree
 import com.infinitecanvas.board.presentation.canvas.CanvasInteractionState
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 import com.infinitecanvas.board.presentation.canvas.renderer.CanvasRenderState
 import kotlin.math.hypot
 

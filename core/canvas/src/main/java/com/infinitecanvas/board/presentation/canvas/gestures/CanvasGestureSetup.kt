@@ -18,7 +18,7 @@ import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.spatial.Quadtree
 import com.infinitecanvas.board.presentation.canvas.CanvasGestureHandler
 import com.infinitecanvas.board.presentation.canvas.CanvasInteractionState
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 import com.infinitecanvas.board.presentation.canvas.renderer.CanvasRenderState
 
 @Composable

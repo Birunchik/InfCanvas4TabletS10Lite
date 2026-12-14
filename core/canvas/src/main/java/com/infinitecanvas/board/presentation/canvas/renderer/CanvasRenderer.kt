@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
-import com.infinitecanvas.board.presentation.canvas.CachedStrokeGeometry
+import com.infinitecanvas.board.presentation.canvas.geometry.CachedStrokeGeometry
 import com.infinitecanvas.board.domain.model.BrushDefaults.HIGHLIGHTER_CHISEL_ANGLE_DEG
 import java.util.concurrent.ConcurrentHashMap
 

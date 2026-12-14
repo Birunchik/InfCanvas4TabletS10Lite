@@ -1,4 +1,4 @@
-package com.infinitecanvas.board.presentation.canvas
+package com.infinitecanvas.board.presentation.canvas.geometry
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect

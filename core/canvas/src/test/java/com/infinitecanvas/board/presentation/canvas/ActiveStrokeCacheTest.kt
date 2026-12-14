@@ -1,5 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import com.infinitecanvas.board.presentation.canvas.geometry.CachedStrokeGeometry
+
 import com.infinitecanvas.board.presentation.canvas.renderer.ActiveStrokeCache
 import io.mockk.mockk
 import org.junit.Assert.assertEquals

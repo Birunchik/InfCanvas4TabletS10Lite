@@ -3,8 +3,8 @@ package com.infinitecanvas.board.presentation.canvas.renderer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.infinitecanvas.board.domain.model.Stroke
-import com.infinitecanvas.board.presentation.canvas.CachedStrokeGeometry
-import com.infinitecanvas.board.presentation.canvas.buildGeometry
+import com.infinitecanvas.board.presentation.canvas.geometry.CachedStrokeGeometry
+import com.infinitecanvas.board.presentation.canvas.geometry.buildGeometry
 
 /**
  * Кэш геометрии активного штриха: пересобираем path только при изменении

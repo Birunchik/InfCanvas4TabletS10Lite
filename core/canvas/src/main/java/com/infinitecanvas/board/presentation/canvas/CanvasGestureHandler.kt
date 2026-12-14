@@ -1,5 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
+
 import android.view.MotionEvent
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset

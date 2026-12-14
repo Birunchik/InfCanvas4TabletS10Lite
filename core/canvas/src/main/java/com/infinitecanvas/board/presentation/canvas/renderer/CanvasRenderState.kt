@@ -6,7 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import com.infinitecanvas.board.domain.model.Stroke
-import com.infinitecanvas.board.presentation.canvas.StrokeGeometryCache
+import com.infinitecanvas.board.presentation.canvas.geometry.StrokeGeometryCache
 
 // Один экземпляр на Canvas: Path и буферы переживают кадр, поэтому наружу их отдавать нельзя.
 /**

@@ -1,7 +1,11 @@
 package com.infinitecanvas.board.presentation.canvas
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntRect
+import kotlinx.coroutines.CancellationException
+import com.infinitecanvas.board.presentation.canvas.raster.renderScreenshot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.infinitecanvas.board.domain.model.BoardImage
@@ -21,6 +25,7 @@ import com.infinitecanvas.board.domain.model.Brush
 import com.infinitecanvas.board.domain.model.CanvasTool
 import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
+import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.spatial.Quadtree
@@ -31,6 +36,8 @@ import com.infinitecanvas.board.presentation.canvas.raster.worldBoundsOf
 import com.infinitecanvas.board.presentation.canvas.renderer.DynamicCanvasLayer
 import com.infinitecanvas.board.presentation.canvas.renderer.StaticCanvasLayer
 import com.infinitecanvas.board.presentation.canvas.renderer.rememberCanvasRenderState
+
+enum class LassoMode { FREEHAND, RECTANGLE, SCREENSHOT }
 
 /** Статическая сцена и динамические элементы рисуются в отдельных слоях. */
 @Composable
@@ -48,6 +55,7 @@ fun InfiniteCanvasView(
     activeBrush: Brush,
     selectedStrokeIds: Set<Long>,
     selectionBounds: WorldBounds?,
+    selectionContour: List<StrokePoint> = emptyList(),
     isZoomLocked: Boolean = false,
     allowFingerDrawing: Boolean = false,
     cropMode: Boolean = false,
@@ -67,7 +75,7 @@ fun InfiniteCanvasView(
     onStrokeCommitted: (Stroke) -> Unit,
     onEraseStrokes: (Set<Long>) -> Unit,
     onStrokesSelected: (Set<Long>) -> Unit,
-    onLassoSelectionCommitted: (Set<Long>) -> Unit,
+    onLassoSelectionCommitted: (Set<Long>, List<StrokePoint>) -> Unit,
     onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
     onImageSelected: (Long?) -> Unit,
     onUpdateImageBounds: (imageId: Long, newBounds: WorldBounds) -> Unit,
@@ -77,7 +85,9 @@ fun InfiniteCanvasView(
     onTransform: (panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float) -> Unit,
     @SuppressLint("ModifierParameter") modifier: Modifier = Modifier,
     backgroundColor: Color = Color(0xFFF8F9FA),
-    gridColor: Color = Color(0xFFE0E3E7)
+    gridColor: Color = Color(0xFFE0E3E7),
+    lassoMode: LassoMode = LassoMode.FREEHAND,
+    onScreenshot: (ImageBitmap?) -> Unit = {}
 ) {
     val renderState = rememberCanvasRenderState()
     val interactionState = rememberCanvasInteractionState()
@@ -109,12 +119,30 @@ fun InfiniteCanvasView(
         rasterScope = rasterScope
     )
 
+    var capture by remember(boardId) { mutableStateOf<IntRect?>(null) }
+    val screenshotResult by rememberUpdatedState(onScreenshot)
+    LaunchedEffect(boardId, capture) {
+        val rect = capture ?: return@LaunchedEffect
+        val bitmap = try {
+            renderScreenshot(rect, viewportState, quadtree, boardId, images, imageCache, backgroundColor, gridColor)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        capture = null
+        screenshotResult(bitmap)
+    }
+
     val gestureHandler = rememberCanvasGestureHandler(
+        lassoMode = lassoMode,
+        onCapture = { if (capture == null) capture = it },
         viewportState = viewportState,
         activeTool = activeTool,
         activeBrush = activeBrush,
         selectedStrokeIds = selectedStrokeIds,
         selectionBounds = selectionBounds,
+        selectionContour = selectionContour,
         images = images,
         selectedImageId = selectedImageId,
         quadtree = quadtree,

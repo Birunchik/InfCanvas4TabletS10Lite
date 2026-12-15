@@ -2,8 +2,11 @@ package com.infinitecanvas.board.presentation.canvas
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -95,6 +98,9 @@ class CanvasGestureIntegrationTest {
         selectedStrokeIds: Set<Long> = emptySet(),
         activeTool: CanvasTool = CanvasTool.BRUSH,
         activeBrush: Brush = Brush(),
+        camera: ViewportState = viewport,
+        lassoMode: LassoMode = LassoMode.FREEHAND,
+        onScreenshot: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit = {},
         isZoomLocked: Boolean = false,
         allowFingerDrawing: Boolean = false,
         onStrokeCommitted: (Stroke) -> Unit = {},
@@ -108,12 +114,14 @@ class CanvasGestureIntegrationTest {
         InfiniteCanvasView(
             quadtree = quadtree,
             boardId = 1L,
-            viewportState = viewport,
+            viewportState = camera,
             images = images,
             selectedImageId = selectedImageId,
             imageCache = imageCache,
             activeTool = activeTool,
             activeBrush = activeBrush,
+            lassoMode = lassoMode,
+            onScreenshot = onScreenshot,
             selectedStrokeIds = selectedStrokeIds,
             selectionBounds = null,
             isZoomLocked = isZoomLocked,
@@ -123,7 +131,7 @@ class CanvasGestureIntegrationTest {
             onStrokeCommitted = onStrokeCommitted,
             onEraseStrokes = onEraseStrokes,
             onStrokesSelected = onStrokesSelected,
-            onLassoSelectionCommitted = onLassoSelectionCommitted,
+            onLassoSelectionCommitted = { ids, _ -> onLassoSelectionCommitted(ids) },
             onMoveSelectedStrokes = { _, _ -> },
             onImageSelected = onImageSelected,
             onUpdateImageBounds = onUpdateImageBounds,
@@ -299,6 +307,56 @@ class CanvasGestureIntegrationTest {
     }
 
     // ---------- lasso ----------
+
+    @Test
+    fun rectangleSelectsWithOneDiagonal() {
+        val stroke = StrokeRealFixtures.created(7L, 100.0 to 100.0, 150.0 to 150.0, brush = Brush())
+        var selected = emptySet<Long>()
+        compose.setContent {
+            CanvasUnderTest(
+                quadtree = Quadtree.build(listOf(stroke)),
+                activeTool = CanvasTool.LASSO,
+                lassoMode = LassoMode.RECTANGLE,
+                onLassoSelectionCommitted = { selected = it }
+            )
+        }
+        awaitCanvas()
+        compose.onNodeWithTag("canvas").performTouchInput {
+            down(Offset(250f, 250f))
+            moveTo(Offset(50f, 50f))
+            up()
+        }
+        compose.runOnIdle { assertTrue(7L in selected) }
+    }
+
+    @Test
+    fun screenshotCropsCanvasWithoutSelectingStrokes() {
+        val stroke = StrokeRealFixtures.created(7L, 100.0 to 100.0, 150.0 to 150.0,
+            brush = Brush(colorArgb = 0xFFFF0000.toInt(), baseSize = 12f))
+        val tree = Quadtree.build(listOf(stroke))
+        var shot by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        compose.setContent {
+            CanvasUnderTest(
+                activeTool = CanvasTool.LASSO,
+                quadtree = tree,
+                camera = ViewportState(offsetX = 25.0, offsetY = 35.0, scale = 0.25),
+                lassoMode = LassoMode.SCREENSHOT,
+                onScreenshot = { shot = it },
+                onLassoSelectionCommitted = { error("Unexpected selection") }
+            )
+        }
+        awaitCanvas()
+        compose.onNodeWithTag("canvas").performTouchInput {
+            down(Offset(75f, 75f))
+            moveTo(Offset(25f, 35f))
+            up()
+        }
+        compose.waitUntil(5000) { shot != null }
+        assertTrue(shot?.width == 200 && shot?.height == 160)
+        val pixels = shot!!.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        assertEquals(0xFFFF0000.toInt(), pixels.getPixel(125, 125))
+        assertEquals(0xFFF8F9FA.toInt(), pixels.getPixel(3, 3))
+    }
 
     @Test
     fun lasso_selectsStrokes() {

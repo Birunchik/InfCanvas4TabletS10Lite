@@ -13,6 +13,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import com.infinitecanvas.feature.board.R
 import androidx.compose.ui.graphics.Path
 import com.infinitecanvas.board.domain.spatial.ScribbleGesture
 import com.infinitecanvas.board.domain.port.ImageStore
@@ -33,6 +37,8 @@ internal fun CanvasLayer(
     val images by viewModel.images.collectAsState()
     val selectedImageId by viewModel.selectedImageId.collectAsState()
     val activeTool by viewModel.activeTool.collectAsState()
+    val lassoMode by viewModel.lassoMode.collectAsState()
+    val context = LocalContext.current
     val activeBrush by viewModel.activeBrush.collectAsState()
     val selectedStrokeIds by viewModel.selectedStrokeIds.collectAsState()
 
@@ -41,6 +47,7 @@ internal fun CanvasLayer(
     val strokes by viewModel.strokes.collectAsState()
 
     // Добавляем подписки для новых параметров
+    val selectionContour by viewModel.selectionContour.collectAsState()
     val selectionBounds by viewModel.selectionBounds.collectAsState()
     val quadtree by viewModel.quadtree.collectAsState()
     val cropMode by viewModel.cropMode.collectAsState()
@@ -73,9 +80,15 @@ internal fun CanvasLayer(
         imageCache = imageCache,
         imageLoadTick = imageLoadTick,
         activeTool = activeTool,
+        lassoMode = lassoMode,
+        onScreenshot = {
+            if (it == null) Toast.makeText(context, R.string.screenshot_error, Toast.LENGTH_SHORT).show()
+            else scope.launch { shareScreenshot(context, it) }
+        },
         activeBrush = activeBrush,
         selectedStrokeIds = selectedStrokeIds,
         selectionBounds = selectionBounds,
+        selectionContour = selectionContour,
         quadtree = quadtree,
         contentTick = contentTick,
         allStrokes = strokes,

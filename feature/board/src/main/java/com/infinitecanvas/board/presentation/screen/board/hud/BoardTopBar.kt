@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.infinitecanvas.board.presentation.canvas.LassoMode
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.DividerDefaults
@@ -58,6 +64,10 @@ internal fun BoardTopBar(
     onSelectBrushType: (BrushType) -> Unit,
     onSelectEraser: () -> Unit,
     onSelectLasso: () -> Unit,
+    lassoMode: LassoMode,
+    addToSelection: Boolean,
+    onModeChange: (LassoMode) -> Unit,
+    onAddChange: (Boolean) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onSetBrushSize: (Float) -> Unit,
@@ -124,10 +134,15 @@ internal fun BoardTopBar(
                 ToolIconToggle(
                     checked = activeTool == CanvasTool.LASSO,
                     onCheckedChange = onSelectLasso,
-                    iconRes = R.drawable.lasso_select,
+                    iconRes = lassoMode.icon,
                     contentDescription = stringResource(R.string.tool_lasso),
                     menuTitleRes = R.string.tool_lasso,
-                    menuItemRes = LASSO_MENU_ITEMS
+                    customMenu = { dismiss ->
+                        LassoMenu(lassoMode, addToSelection, onAddChange) {
+                            onModeChange(it)
+                            dismiss()
+                        }
+                    }
                 )
 
                 IconButton(onClick = onUndo, enabled = canUndo) {
@@ -189,7 +204,7 @@ private data class BrushSpec(
 )
 
 // Пункты меню инструментов пока без функционала: меню открывается, а действия
-// (толщина, прозрачность, режимы ластика/лассо) подключим отдельной задачей.
+// (толщина, прозрачность, режимы ластика) подключим отдельной задачей.
 private val BRUSH_SPECS = listOf(
     BrushSpec(
         type = BrushType.BALLPOINT,
@@ -210,10 +225,54 @@ private val ERASER_MENU_ITEMS = listOf(
     R.string.eraser_menu_scribble
 )
 
-private val LASSO_MENU_ITEMS = listOf(
-    R.string.lasso_menu_fill,
-    R.string.lasso_menu_additive
-)
+private val LassoMode.icon: Int
+    get() = when (this) {
+        LassoMode.FREEHAND -> R.drawable.lasso_select
+        LassoMode.RECTANGLE -> R.drawable.lasso_rectangle
+        LassoMode.SCREENSHOT -> R.drawable.lasso_screenshot
+    }
+
+@Composable
+private fun LassoMenu(
+    selected: LassoMode,
+    additive: Boolean,
+    onAddChange: (Boolean) -> Unit,
+    onSelect: (LassoMode) -> Unit
+) {
+    Row(
+        Modifier.width(272.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        LassoMode.entries.forEach { mode ->
+            val label = when (mode) {
+                LassoMode.FREEHAND -> R.string.lasso_freehand
+                LassoMode.RECTANGLE -> R.string.lasso_rectangle
+                LassoMode.SCREENSHOT -> R.string.lasso_screenshot
+            }
+            FilledIconToggleButton(
+                checked = selected == mode,
+                onCheckedChange = { onSelect(mode) },
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(painterResource(mode.icon), contentDescription = stringResource(label))
+            }
+        }
+    }
+    HorizontalDivider()
+    val enabled = selected != LassoMode.SCREENSHOT
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(additive, enabled, role = Role.Switch, onValueChange = onAddChange)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(stringResource(R.string.lasso_menu_additive), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = additive, enabled = enabled, onCheckedChange = null)
+    }
+}
 
 @Composable
 // Общий «тумблер-иконка» для всех инструментов: единый размер, скругление и
@@ -225,7 +284,8 @@ private fun ToolIconToggle(
     iconRes: Int,
     contentDescription: String,
     menuTitleRes: Int,
-    menuItemRes: List<Int>,
+    menuItemRes: List<Int> = emptyList(),
+    customMenu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -235,7 +295,8 @@ private fun ToolIconToggle(
         IconToggleButton(
             checked = checked,
             onCheckedChange = {
-                if (checked) menuExpanded = true else onCheckedChange()
+                if (!checked) onCheckedChange()
+                if (checked || customMenu != null) menuExpanded = true
             },
             modifier = modifier
                 .clip(RoundedCornerShape(12.dp))
@@ -256,7 +317,8 @@ private fun ToolIconToggle(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false }
         ) {
-            ToolMenuContent(
+            if (customMenu != null) customMenu { menuExpanded = false }
+            else ToolMenuContent(
                 titleRes = menuTitleRes,
                 itemRes = menuItemRes,
                 onItemClick = { menuExpanded = false }

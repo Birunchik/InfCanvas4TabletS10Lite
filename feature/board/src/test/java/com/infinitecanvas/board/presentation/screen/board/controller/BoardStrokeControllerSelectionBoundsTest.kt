@@ -48,6 +48,24 @@ class BoardStrokeControllerSelectionBoundsTest {
             brush = Brush()
         )
 
+    @Test
+    fun `lasso contour survives movement restore and clears with selection`() {
+        val c = controller()
+        c.setInitialStrokes(listOf(stroke(1L, 0.0, 0.0)))
+        val contour = listOf(StrokePoint(-10.0, -10.0, 1f),
+            StrokePoint(50.0, 0.0, 1f), StrokePoint(0.0, 50.0, 1f))
+        c.selectStrokes(setOf(1L), contour)
+        assertEquals(contour, c.selectionContour.value)
+        c.moveSelectedStrokes(100.0, 200.0)
+        assertEquals(contour.map { it.copy(x = it.x + 100, y = it.y + 200) }, c.selectionContour.value)
+        c.restoreSelection(setOf(1L), contour)
+        assertEquals(contour, c.selectionContour.value)
+        c.clearSelection()
+        assertEquals(emptyList<StrokePoint>(), c.selectionContour.value)
+        c.selectStrokes(emptySet(), contour)
+        assertEquals(emptyList<StrokePoint>(), c.selectionContour.value)
+    }
+
     // padding в computeSelectionWorldBounds = 8.0
     private val pad = 8.0
 

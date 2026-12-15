@@ -2,6 +2,7 @@ package com.infinitecanvas.board.presentation.screen.board
 
 import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Stroke
+import com.infinitecanvas.board.domain.model.StrokePoint
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 internal data class BoardSnapshot(
     val strokes: PersistentList<Stroke>,
     val images: List<BoardImage>,
-    val selectedStrokeIds: Set<Long>
+    val selectedStrokeIds: Set<Long>,
+    val selectionContour: List<StrokePoint> = emptyList()
 )
 
 

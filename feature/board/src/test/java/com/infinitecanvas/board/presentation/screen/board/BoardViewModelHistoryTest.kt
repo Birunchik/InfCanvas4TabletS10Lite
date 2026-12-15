@@ -43,6 +43,24 @@ class BoardViewModelHistoryTest {
     private lateinit var vm: BoardViewModel
     private lateinit var appScope: CoroutineScope
 
+    @Test
+    fun additiveLassoMergesWithoutAnExtraUndoForEmptyHits() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = document(strokes = listOf(sampleStroke(1L), sampleStroke(2L)))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        vm.commitLassoSelection(setOf(1L))
+        vm.setAddToSelection(true)
+        vm.commitLassoSelection(setOf(2L))
+        vm.commitLassoSelection(emptySet())
+        assertEquals(setOf(1L, 2L), vm.selectedStrokeIds.value)
+        vm.undo()
+        assertEquals(setOf(1L), vm.selectedStrokeIds.value)
+        vm.redo()
+        vm.setAddToSelection(false)
+        vm.commitLassoSelection(setOf(2L))
+        assertEquals(setOf(2L), vm.selectedStrokeIds.value)
+    }
+
     @Before
     fun setUp() {
         repository = FakeBoardRepository()
@@ -53,6 +71,28 @@ class BoardViewModelHistoryTest {
         appScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.testDispatcher)
         val factory = BoardViewModelFactory(repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore())
         vm = ViewModelProvider.create(store, factory)[BoardViewModel::class.java]
+    }
+
+    @Test
+    fun `undo redo preserve contour and accept a new shape for the same strokes`() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = document(strokes = listOf(sampleStroke(1L)))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val first = listOf(StrokePoint(0.0, 0.0, 1f), StrokePoint(100.0, 0.0, 1f), StrokePoint(0.0, 100.0, 1f))
+        val second = first.map { it.copy(x = it.x - 20) }
+        vm.commitLassoSelection(setOf(1L), first)
+        vm.commitLassoSelection(setOf(1L), second)
+        assertEquals(second, vm.selectionContour.value)
+        vm.undo()
+        assertEquals(first, vm.selectionContour.value)
+        vm.undo()
+        assertTrue(vm.selectionContour.value.isEmpty())
+        vm.redo()
+        assertEquals(first, vm.selectionContour.value)
+        vm.moveSelectedStrokes(50.0, 75.0)
+        assertEquals(first.map { it.copy(x = it.x + 50, y = it.y + 75) }, vm.selectionContour.value)
+        vm.undo()
+        assertEquals(first, vm.selectionContour.value)
     }
 
     @Test

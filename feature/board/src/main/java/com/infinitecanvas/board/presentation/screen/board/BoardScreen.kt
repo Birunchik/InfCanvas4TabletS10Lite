@@ -74,6 +74,8 @@ internal fun BoardScreen(
     BackHandler(onBack = handleExit)
 
     val activeTool by viewModel.activeTool.collectAsState()
+    val lassoMode by viewModel.lassoMode.collectAsState()
+    val addToSelection by viewModel.addToSelection.collectAsState()
     val activeBrush by viewModel.activeBrush.collectAsState()
     val canUndo by viewModel.canUndo.collectAsState()
     val canRedo by viewModel.canRedo.collectAsState()
@@ -120,7 +122,11 @@ internal fun BoardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 onSelectBrushType = { viewModel.selectBrushType(it) },
                 onSelectEraser = { viewModel.selectEraser() },
-                onSelectLasso = { viewModel.selectLassoTool() },
+                onSelectLasso = viewModel::selectLassoTool,
+                lassoMode = lassoMode,
+                addToSelection = addToSelection,
+                onModeChange = viewModel::setLassoMode,
+                onAddChange = viewModel::setAddToSelection,
                 onUndo = { viewModel.undo() },
                 onRedo = { viewModel.redo() },
                 onSetBrushSize = { viewModel.setSnappedBrushSize(it, step = 4f) },

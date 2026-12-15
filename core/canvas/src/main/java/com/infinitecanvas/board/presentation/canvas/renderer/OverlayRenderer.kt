@@ -97,7 +97,11 @@ internal fun DrawScope.drawScreenOverlays(
     }
 
     // 2. HUD лассо-выделения штрихов
-    if (selectionBounds != null && selectedStrokeIds.isNotEmpty()) {
+    if (selectedStrokeIds.isNotEmpty() && gestureHandler.selectedContour.size >= 3) {
+        drawIntoCanvas {
+            outline.drawContour(it.nativeCanvas, gestureHandler.selectedContour, viewportState, dragDx, dragDy)
+        }
+    } else if (selectionBounds != null && selectedStrokeIds.isNotEmpty()) {
         // К bounds прибавляем текущий драг: модель ещё не обновлена, а рамка должна ехать вместе со штрихами.
         val left = viewportState.worldToScreenX(selectionBounds.minX + dragDx)
         val top = viewportState.worldToScreenY(selectionBounds.minY + dragDy)

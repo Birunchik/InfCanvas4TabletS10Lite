@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import com.infinitecanvas.board.presentation.canvas.LassoMode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,11 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Меню инструментов верхней панели доски: нажатие на уже выбранный инструмент
- * открывает его меню, нажатие на невыбранный — только выбирает инструмент.
- * Пункты меню пока без действий, поэтому проверяется их появление.
- */
+/** Меню лассо открывается сразу, кистей и ластика — при повторном нажатии. */
 @RunWith(AndroidJUnit4::class)
 class BoardTopBarTest {
 
@@ -31,6 +30,9 @@ class BoardTopBarTest {
 
     private var activeTool by mutableStateOf(CanvasTool.BRUSH)
     private var activeBrush by mutableStateOf(Brush(type = BrushType.BALLPOINT))
+
+    private var mode by mutableStateOf(LassoMode.FREEHAND)
+    private var additive by mutableStateOf(false)
 
     private fun setBar() {
         composeRule.setContent {
@@ -47,6 +49,10 @@ class BoardTopBarTest {
                 },
                 onSelectEraser = { activeTool = CanvasTool.ERASER },
                 onSelectLasso = { activeTool = CanvasTool.LASSO },
+                lassoMode = mode,
+                addToSelection = additive,
+                onModeChange = { mode = it },
+                onAddChange = { additive = it },
                 onUndo = {},
                 onRedo = {},
                 onSetBrushSize = {},
@@ -96,19 +102,42 @@ class BoardTopBarTest {
     }
 
     @Test
-    fun tapOnInactiveLasso_selectsIt_thenSecondTapOpensMenu() {
+    fun lassoOpensImmediatelyAndKeepsAdditiveSettingAcrossModes() {
         setBar()
 
         composeRule.onNodeWithContentDescription(string(R.string.tool_lasso)).performClick()
         composeRule.waitForIdle()
 
         assertEquals(CanvasTool.LASSO, activeTool)
-        composeRule.onNodeWithText(string(R.string.lasso_menu_fill)).assertDoesNotExist()
-
+        composeRule.onNodeWithText(string(R.string.lasso_freehand)).assertDoesNotExist()
+        val buttons = listOf(R.string.lasso_freehand, R.string.lasso_rectangle, R.string.lasso_screenshot)
+            .map { composeRule.onNodeWithContentDescription(string(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        assertEquals(1, buttons.map { it.center.y }.distinct().size)
+        org.junit.Assert.assertTrue(buttons.zipWithNext().all { (left, right) -> left.right <= right.left })
+        composeRule.onNodeWithText(string(R.string.lasso_menu_additive)).performClick().assertIsOn()
+        composeRule.onNodeWithContentDescription(string(R.string.lasso_rectangle)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(LassoMode.RECTANGLE, mode)
         composeRule.onNodeWithContentDescription(string(R.string.tool_lasso)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.lasso_screenshot)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(LassoMode.SCREENSHOT, mode)
+        composeRule.onNodeWithContentDescription(string(R.string.tool_lasso)).performClick()
+        composeRule.onNodeWithText(string(R.string.lasso_menu_additive)).assertIsNotEnabled().assertIsOn()
+    }
 
-        composeRule.onNodeWithText(string(R.string.lasso_menu_fill)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.lasso_menu_additive)).assertIsDisplayed()
+    @Test
+    fun screenshotOpensSystemChooserWithReadablePng() {
+        val uri = android.net.Uri.parse("content://test/screenshot.png")
+        val chooser = screenshotChooser(uri, "Share")
+        assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+        @Suppress("DEPRECATION")
+        val send = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals(android.content.Intent.ACTION_SEND, send.action)
+        assertEquals("image/png", send.type)
+        assertEquals(uri, send.clipData!!.getItemAt(0).uri)
+        assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun string(resId: Int): String =

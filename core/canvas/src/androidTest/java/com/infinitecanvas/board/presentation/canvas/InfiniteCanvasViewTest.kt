@@ -106,7 +106,7 @@ class InfiniteCanvasViewTest {
             onStrokeCommitted = onStrokeCommitted,
             onEraseStrokes = onEraseStrokes,
             onStrokesSelected = {},
-            onLassoSelectionCommitted = {},
+            onLassoSelectionCommitted = { _, _ -> },
             onMoveSelectedStrokes = { _, _ -> },
             onImageSelected = {},
             onUpdateImageBounds = { _, _ -> },

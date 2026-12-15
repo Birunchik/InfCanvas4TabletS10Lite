@@ -11,7 +11,11 @@
     <string name="brush_menu_opacity">Прозрачность</string>
     <string name="eraser_menu_size">Размер ластика</string>
     <string name="eraser_menu_scribble">Стирание росчерком</string>
-    <string name="lasso_menu_fill">Выделять всё в контуре</string>
+    <string name="lasso_freehand">Обычное лассо</string>
+    <string name="lasso_rectangle">Квадратное лассо</string>
+    <string name="lasso_screenshot">Скриншот лассо</string>
+    <string name="screenshot_share">Поделиться снимком</string>
+    <string name="screenshot_error">Не удалось создать или отправить снимок</string>
     <string name="lasso_menu_additive">Добавлять к выделению</string>
 
     <string name="action_open_palette">Открыть палитру</string>

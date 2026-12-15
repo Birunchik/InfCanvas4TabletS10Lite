@@ -1,12 +1,14 @@
 package com.infinitecanvas.board.presentation.screen.board
 
 import android.net.Uri
+import com.infinitecanvas.board.presentation.canvas.LassoMode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.board.domain.model.AppSettings
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
+import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
@@ -129,6 +131,7 @@ internal class BoardViewModel(
 
     val strokes = strokeController.strokes
     val selectedStrokeIds = strokeController.selectedStrokeIds
+    val selectionContour = strokeController.selectionContour
     val selectionBounds = strokeController.selectionBounds
     val quadtree = strokeController.quadtree
     val contentTick = strokeController.contentTick
@@ -140,6 +143,13 @@ internal class BoardViewModel(
     val isSelectedImagePinned = imageController.isSelectedImagePinned
 
     val activeTool = toolController.activeTool
+    private val _lassoMode = MutableStateFlow(LassoMode.FREEHAND)
+    val lassoMode = _lassoMode.asStateFlow()
+    private val _addToSelection = MutableStateFlow(false)
+    val addToSelection = _addToSelection.asStateFlow()
+
+    fun setLassoMode(mode: LassoMode) { _lassoMode.value = mode }
+    fun setAddToSelection(enabled: Boolean) { _addToSelection.value = enabled }
     val activeBrush = toolController.activeBrush
     val presetColors = toolController.presetColors
     val selectedPresetIndex = toolController.selectedPresetIndex
@@ -174,12 +184,13 @@ internal class BoardViewModel(
     private fun currentSnapshot() = BoardSnapshot(
         strokes = strokeController.strokes.value,
         images = imageController.images.value,
-        selectedStrokeIds = strokeController.selectedStrokeIds.value
+        selectedStrokeIds = strokeController.selectedStrokeIds.value,
+        selectionContour = strokeController.selectionContour.value
     )
 
     private fun applySnapshot(snapshot: BoardSnapshot) {
         strokeController.restoreStrokes(snapshot.strokes)
-        strokeController.restoreSelection(snapshot.selectedStrokeIds)
+        strokeController.restoreSelection(snapshot.selectedStrokeIds, snapshot.selectionContour)
         imageController.restoreImages(snapshot.images)
         saves.scheduleAutoSave(regenerateThumbnail = true)
     }
@@ -189,11 +200,15 @@ internal class BoardViewModel(
 
     // Лассо-выделение — undoable действие (2.2): undo возвращает предыдущее выделение,
     // redo — повторяет новое.
-    fun commitLassoSelection(ids: Set<Long>) {
+    fun commitLassoSelection(ids: Set<Long>, contour: List<StrokePoint> = emptyList()) {
         val current = strokeController.selectedStrokeIds.value
-        if (current == ids) return
+        val merge = addToSelection.value && current.isNotEmpty()
+        if (merge && current.containsAll(ids)) return
+        // Несколько раздельных контуров отображаем общей рамкой по границам штрихов.
+        val nextContour = if (merge || ids.isEmpty()) emptyList() else contour
+        if (current == ids && strokeController.selectionContour.value == nextContour) return
         recordHistory()
-        strokeController.selectStrokes(ids)
+        strokeController.selectStrokes(if (merge) current + ids else ids, nextContour)
     }
 
     // Снапшоты снимает persist() в момент записи; flush лишь гарантирует, что

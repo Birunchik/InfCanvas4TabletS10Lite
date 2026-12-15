@@ -2,6 +2,7 @@ package com.infinitecanvas.board.presentation.screen.board.controller
 
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
+import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.spatial.Quadtree
@@ -39,6 +40,9 @@ internal class BoardStrokeController(
     private val _selectedStrokeIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedStrokeIds: StateFlow<Set<Long>> = _selectedStrokeIds.asStateFlow()
 
+    private val _selectionContour = MutableStateFlow<List<StrokePoint>>(emptyList())
+    val selectionContour: StateFlow<List<StrokePoint>> = _selectionContour.asStateFlow()
+
     private val _selectionBounds = MutableStateFlow<WorldBounds?>(null)
     val selectionBounds: StateFlow<WorldBounds?> = _selectionBounds.asStateFlow()
 
@@ -70,6 +74,7 @@ internal class BoardStrokeController(
         val ids = _selectedStrokeIds.value
         if (ids.isEmpty()) {
             _selectionBounds.value = null
+            _selectionContour.value = emptyList()
             return
         }
         _selectionBounds.value = computeSelectionWorldBounds(ids, boundsIndex())
@@ -142,6 +147,7 @@ internal class BoardStrokeController(
     fun setInitialStrokes(strokes: List<Stroke>) {
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
+        _selectionContour.value = emptyList()
         val persistent = strokes.toPersistentList()
         _strokes.value = persistent
         invalidateBoundsIndex()
@@ -157,7 +163,8 @@ internal class BoardStrokeController(
     }
 
     /** Восстанавливает выделение из снапшота истории. */
-    fun restoreSelection(ids: Set<Long>) {
+    fun restoreSelection(ids: Set<Long>, contour: List<StrokePoint> = emptyList()) {
+        _selectionContour.value = if (ids.isEmpty()) emptyList() else contour.toList()
         _selectedStrokeIds.value = ids
         recomputeSelectionBounds()
     }
@@ -247,7 +254,8 @@ internal class BoardStrokeController(
     }
 
     /** Выделяет указанный набор штрихов и вычисляет общую рамку выделения. */
-    fun selectStrokes(ids: Set<Long>) {
+    fun selectStrokes(ids: Set<Long>, contour: List<StrokePoint> = emptyList()) {
+        _selectionContour.value = if (ids.isEmpty()) emptyList() else contour.toList()
         _selectedStrokeIds.value = ids
         recomputeSelectionBounds()
 
@@ -260,6 +268,7 @@ internal class BoardStrokeController(
     fun clearSelection() {
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
+        _selectionContour.value = emptyList()
     }
 
     /** Удаляет все выделенные штрихи с созданием записи в истории undo/redo. */
@@ -277,6 +286,7 @@ internal class BoardStrokeController(
         }
         _selectedStrokeIds.value = emptySet()
         _selectionBounds.value = null
+        _selectionContour.value = emptyList()
     }
 
     /**
@@ -314,6 +324,7 @@ internal class BoardStrokeController(
             )
         }
 
+        _selectionContour.value = _selectionContour.value.map { it.copy(x = it.x + dx, y = it.y + dy) }
         onContentChanged()
     }
 
@@ -351,6 +362,7 @@ internal class BoardStrokeController(
         pastedStrokes.forEach { _quadtree.value.insert(it) }
 
         val newIds = pastedStrokes.mapTo(HashSet(pastedStrokes.size)) { it.id }
+        _selectionContour.value = emptyList()
         _selectedStrokeIds.value = newIds
         recomputeSelectionBounds()
         onSelectionActivated()

@@ -38,7 +38,10 @@ internal class CanvasGestureHandler(
     private val activeTool: () -> CanvasTool,
     private val activeBrush: () -> Brush,
     private val selectedStrokeIds: () -> Set<Long>,
+    private val lassoMode: () -> LassoMode = { LassoMode.FREEHAND },
+    private val onCapture: (androidx.compose.ui.unit.IntRect) -> Unit = {},
     private val selectionBounds: () -> WorldBounds?,
+    private val selectionContour: () -> List<StrokePoint> = { emptyList() },
     private val images: () -> List<BoardImage>,
     private val selectedImageId: () -> Long?,
     private val quadtree: () -> Quadtree,
@@ -52,7 +55,7 @@ internal class CanvasGestureHandler(
     private val onStrokeCommitted: (Stroke) -> Unit,
     private val onEraseStrokes: (Set<Long>) -> Unit,
     private val onStrokesSelected: (Set<Long>) -> Unit,
-    private val onLassoSelectionCommitted: (Set<Long>) -> Unit,
+    private val onLassoSelectionCommitted: (Set<Long>, List<StrokePoint>) -> Unit,
     private val onMoveSelectedStrokes: (dx: Double, dy: Double) -> Unit,
     // Снимок последнего кадра драга для «грациозного отпускания» (ReleaseGrace).
     private val onSelectionDragCommitted: (dx: Double, dy: Double) -> Unit,
@@ -139,6 +142,8 @@ internal class CanvasGestureHandler(
     val lassoScreenPos: Offset? get() = stylusManager.lassoScreenPos
     val eraserScreenRadius: Float get() = eraserScreenRadiusPx(activeBrush().baseSize)
 
+    val selectedContour: List<StrokePoint> get() = selectionContour()
+
     val lassoWorldPath: Path get() = interactionState.lassoWorldPath
 
     fun handlePointerInterop(motionEvent: MotionEvent): Boolean =
@@ -188,13 +193,22 @@ internal class CanvasGestureHandler(
                 continue
             }
 
+            // Аппаратное лассо остаётся свободным. Снимок можно начать поверх фото и выделения.
+            val mode = if (isLassoMode && activeTool() == CanvasTool.LASSO && !stylusManager.isHardwareLassoHeld)
+                lassoMode() else LassoMode.FREEHAND
+            if (mode == LassoMode.SCREENSHOT) {
+                firstDown.consume()
+                with(lassoHandler) { handleRectangle(firstDown, onCapture) }
+                continue
+            }
+
             // 1. Приоритет: Перетаскивание выделения лассо (пальцем или пером).
             val bounds = selectionBounds()
             val isDraggingSelection = !isForcedEraser &&
                     bounds != null &&
                     selectedStrokeIds().isNotEmpty() &&
-                    worldDownX in bounds.minX..bounds.maxX &&
-                    worldDownY in bounds.minY..bounds.maxY
+                    (if (selectedContour.size >= 3) selectionContains(selectedContour, worldDownX, worldDownY)
+                    else worldDownX in bounds.minX..bounds.maxX && worldDownY in bounds.minY..bounds.maxY)
 
             // Палец без права рисования уходит в pan/zoom ТОЛЬКО если он не в режиме лассо
             // и не тянет выделение и не трогает картинку. В режиме лассо палец рисует лассо,
@@ -233,7 +247,8 @@ internal class CanvasGestureHandler(
             // 3. Приоритет: Лассо
             if (isLassoMode) {
                 with(lassoHandler) {
-                    handleLassoGesture(firstDown, pointerId)
+                    if (mode == LassoMode.RECTANGLE) handleRectangle(firstDown, null)
+                    else handleLassoGesture(firstDown, pointerId)
                 }
                 continue
             }

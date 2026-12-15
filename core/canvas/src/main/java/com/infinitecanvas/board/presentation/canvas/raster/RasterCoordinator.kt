@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
+private const val PREFETCH_ZOOM = 1.15
+
 internal enum class RasterMode { WORLD, TILES, VECTOR }
 
 internal class RasterCoordinator(
@@ -24,6 +26,8 @@ internal class RasterCoordinator(
     val drag = SelectionDragBackground(scope, worker, pool, paths)
     val grace = ReleaseGrace()
 
+    private var lastScale = Double.NaN
+
     fun mode(strokes: List<Stroke>, scale: Double) = when {
         strokes.isEmpty() -> RasterMode.VECTOR
         world.canRasterize(strokes, scale) -> RasterMode.WORLD
@@ -31,23 +35,47 @@ internal class RasterCoordinator(
         else -> RasterMode.VECTOR
     }
 
+    fun trimInactive(mode: RasterMode) {
+        if (mode == RasterMode.WORLD) tiles.clear()
+        if (mode == RasterMode.TILES) world.clear(resetBounds = false)
+    }
+
     fun request(
         mode: RasterMode, strokes: List<Stroke>, tree: Quadtree,
         viewport: ViewportState, size: IntSize, transforming: Boolean
     ) {
-        // Keep a small overview during a pinch. A reversal can display it immediately
+        // Keep a small overview across nearby pinches. A reversal can display it immediately
         // instead of queuing a full redraw at every intermediate scale.
         val overview = world.cachedFor(strokes)
-        val keepOverview = transforming && mode == RasterMode.TILES && overview != null &&
+        val keepOverview = mode == RasterMode.TILES && overview != null &&
             overview.bitmap.allocationByteCount <= 12 * 1024 * 1024
         if (mode != RasterMode.WORLD && !keepOverview) world.clear(resetBounds = strokes.isEmpty())
-        if (mode != RasterMode.TILES) tiles.clear()
+        // Start warming the first tile level just before crossing the overview
+        // threshold. Skip pans, zoom-out and settled frames. No extra cache.
+        val nextScale = viewport.scale * PREFETCH_ZOOM
+        val prefetch = mode == RasterMode.WORLD && transforming && viewport.scale > lastScale &&
+            nextScale < 8.0 && !world.canRasterize(strokes, nextScale)
+        lastScale = viewport.scale
+        if (prefetch) {
+            val centerX = size.width * 0.5
+            val centerY = size.height * 0.5
+            val ahead = ViewportState(
+                centerX + (viewport.offsetX - centerX) * PREFETCH_ZOOM,
+                centerY + (viewport.offsetY - centerY) * PREFETCH_ZOOM,
+                nextScale
+            )
+            tiles.request(strokes, tree, ahead, size.width, size.height, transforming = true)
+        } else if (mode == RasterMode.WORLD) {
+            tiles.park(strokes)
+        } else if (mode == RasterMode.VECTOR) {
+            tiles.clear()
+        }
         when (mode) {
             RasterMode.WORLD -> if (!transforming || (overview == null && !world.preparing(strokes))) {
                 val scale = if (transforming) viewport.scale * 0.5 else viewport.scale
                 world.request(strokes, scale)
             }
-            RasterMode.TILES -> tiles.request(strokes, tree, viewport, size.width, size.height)
+            RasterMode.TILES -> tiles.request(strokes, tree, viewport, size.width, size.height, transforming)
             RasterMode.VECTOR -> Unit
         }
     }

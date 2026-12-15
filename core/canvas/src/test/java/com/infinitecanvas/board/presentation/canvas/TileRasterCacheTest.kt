@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntSize
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
@@ -76,6 +77,120 @@ class TileRasterCacheTest {
             Density(1f), LayoutDirection.Ltr, Canvas(image), Size(width.toFloat(), height.toFloat())
         ) { tiles.draw(this, viewport, StrokeGeometryCache()) }
         return image.asAndroidBitmap()
+    }
+
+    @Test
+    fun parkedTilesReturnWithoutRenderingAndRejectSubsequentEdits() {
+        val original = listOf(dot(1, 50.0, 40.0))
+        val tree = Quadtree.build(original)
+        val camera = ViewportState()
+        tiles.request(original, tree, camera, 512, 256)
+        worker.scheduler.advanceUntilIdle()
+        val before = pool.stats()
+        tiles.park(original)
+        assertFalse(tiles.matches(original, camera, 512, 256))
+        assertFalse(tiles.ready)
+        tiles.request(original, tree, camera, 512, 256)
+        assertTrue(tiles.ready)
+        worker.scheduler.advanceUntilIdle()
+        assertEquals(before, pool.stats())
+        assertTrue(hasInk(draw(camera, 512), 50, 40))
+
+        tiles.park(original)
+        val edited = listOf(dot(1, 100.0, 40.0))
+        tiles.request(edited, Quadtree.build(edited), camera, 512, 256)
+        assertFalse(tiles.ready)
+        worker.scheduler.advanceUntilIdle()
+        val frame = draw(camera, 512)
+        assertFalse(hasInk(frame, 50, 40))
+        assertTrue(hasInk(frame, 100, 40))
+        tiles.park(edited)
+        tiles.park(original)
+        assertEquals(0, tiles.count)
+    }
+
+    @Test
+    fun parkingDiscardsInFlightWorkAndBoundsTheIdleSet() {
+        val strokes = List(16) { dot(it.toLong(), (it % 4) * 512.0 + 50, (it / 4) * 512.0 + 40) }
+        val tree = Quadtree.build(strokes)
+        val camera = ViewportState()
+        tiles.request(strokes, tree, camera, 2048, 2048)
+        tiles.park(strokes)
+        worker.scheduler.advanceUntilIdle()
+        assertEquals(0, tiles.count)
+
+        tiles.request(strokes, tree, camera, 2048, 2048)
+        worker.scheduler.advanceUntilIdle()
+        assertEquals(16, tiles.count)
+        tiles.park(strokes)
+        assertEquals(12, tiles.count)
+        tiles.clear()
+        assertEquals(0, tiles.count)
+    }
+
+    @Test
+    fun pinchReusesTilesInsideSameRangeThenRefinesAtRest() {
+        val strokes = listOf(dot(1, 50.0, 40.0))
+        val tree = Quadtree.build(strokes)
+        val initial = ViewportState(scale = 1.1)
+        val next = ViewportState(scale = 1.8)
+        tiles.request(strokes, tree, initial, 256, 256, transforming = true)
+        worker.scheduler.advanceUntilIdle()
+        val stats = tiles.stats()
+        tiles.request(strokes, tree, next, 256, 256, transforming = true)
+        assertTrue(tiles.matches(strokes, next, 256, 256))
+        assertTrue(tiles.ready)
+        assertEquals(stats, tiles.stats())
+        assertTrue(hasInk(draw(next, 256), 90, 72))
+        tiles.request(strokes, tree, next, 256, 256)
+        assertFalse(tiles.ready)
+        worker.scheduler.advanceUntilIdle()
+        assertTrue(hasInk(draw(next, 256), 90, 72))
+    }
+
+    @Test
+    fun prefetchOnlyApproachingTileModeAndReleaseOnSettle() {
+        val coordinator = RasterCoordinator(CoroutineScope(worker), worker)
+        val strokes = listOf(dot(1, 50.0, 40.0), dot(2, 5050.0, 40.0))
+        val tree = Quadtree.build(strokes)
+        fun request(scale: Double, moving: Boolean = true) {
+            assertEquals(RasterMode.WORLD, coordinator.mode(strokes, scale))
+            coordinator.request(
+                RasterMode.WORLD, strokes, tree, ViewportState(scale = scale),
+                IntSize(512, 512), moving
+            )
+        }
+        request(.7)
+        assertEquals(0, coordinator.tiles.count)
+        request(.88)
+        assertTrue(coordinator.tiles.count > 0)
+        request(.86)
+        assertEquals(0, coordinator.tiles.count)
+        request(.88)
+        assertTrue(coordinator.tiles.count > 0)
+        request(.88, moving = false)
+        assertEquals(0, coordinator.tiles.count)
+    }
+
+    @Test
+    fun reversingAcrossZoomBoundaryKeepsLevelUntilGestureEnds() {
+        val strokes = listOf(dot(1, 50.0, 40.0))
+        val tree = Quadtree.build(strokes)
+        val initial = ViewportState(scale = 1.95)
+        tiles.request(strokes, tree, initial, 256, 256, transforming = true)
+        worker.scheduler.advanceUntilIdle()
+        val stats = tiles.stats()
+        for (scale in listOf(2.05, 1.98, 2.1)) {
+            val camera = ViewportState(scale = scale)
+            tiles.request(strokes, tree, camera, 256, 256, transforming = true)
+            assertTrue(tiles.covered)
+            assertEquals(stats, tiles.stats())
+        }
+        tiles.request(strokes, tree, ViewportState(scale = 2.1), 256, 256)
+        assertFalse(tiles.ready)
+        assertTrue(tiles.covered)
+        worker.scheduler.advanceUntilIdle()
+        assertTrue(tiles.ready)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.infinitecanvas.board.presentation.canvas.raster
 
 import android.graphics.Bitmap
+import android.os.Trace
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,6 +37,8 @@ private const val EDGE = 512
 private const val BLEED = 2
 private const val SIDE = EDGE + 2 * BLEED
 private const val MAX_TILES = 56
+// 12 x 516 x 516 ARGB pixels, just over 12 MiB in the shared raster budget.
+private const val IDLE_TILES = 12
 
 /** Adjacent tiles share a rounded clip edge. The bitmap extends beyond it for filtering. */
 private data class TileKey(val level: Int, val x: Long, val y: Long) {
@@ -75,15 +78,50 @@ internal class TileRasterCache(
     private var camera: ViewportState? = null
     private var width = 0
     private var height = 0
+    private var firstX = 0L
+    private var firstY = 0L
+    private var endX = 0L
+    private var endY = 0L
     private var hits = 0L
     private var misses = 0L
     val ready get() = visible.isNotEmpty() && visible.all { it.ready }
+    // Clipping and replaying the same long stroke once per missing tile can
+    // cost more than one vector pass for the entire viewport.
+    val covered get() = visible.isNotEmpty() && visible.all { it.ready || it.parent != null }
     val count get() = cache.size
 
     fun stats() = "tiles=$count tileHits=$hits tileMisses=$misses"
 
     fun matches(strokes: List<Stroke>, viewport: ViewportState, w: Int, h: Int) =
         source === strokes && camera == viewport && width == w && height == h
+
+    /**
+     * Drop the frame plan but keep a small LRU of finished tiles. Reusing an
+     * unchanged Bitmap preserves its generation ID and lets HWUI reuse its texture.
+     * Remove unfinished entries so late worker results fail the identity check.
+     */
+    fun park(strokes: List<Stroke>) {
+        if (source !== strokes) return clear()
+        if (visible.isEmpty()) return
+        visible.forEach { it.parent = null }
+        visible.clear()
+        camera = null
+        val entries = cache.values.iterator()
+        while (entries.hasNext()) {
+            if (entries.next().image == null) entries.remove()
+        }
+        trimTo(IDLE_TILES)
+        if (cache.isEmpty()) source = null
+        tick.intValue++
+    }
+
+    private fun trimTo(capacity: Int) {
+        while (cache.size > capacity) {
+            val oldest = cache.entries.iterator()
+            oldest.next().value.bitmap?.let(pool::retire)
+            oldest.remove()
+        }
+    }
 
     fun clear() {
         if (source == null) return
@@ -130,7 +168,7 @@ internal class TileRasterCache(
         }
     }
 
-    fun request(strokes: List<Stroke>, tree: Quadtree, viewport: ViewportState, w: Int, h: Int) {
+    fun request(strokes: List<Stroke>, tree: Quadtree, viewport: ViewportState, w: Int, h: Int, transforming: Boolean = false) {
         if (w <= 0 || h <= 0 || strokes.isEmpty()) return clear()
         val previous = source
         if (previous != null && previous !== strokes) invalidate(previous, strokes, tree)
@@ -138,18 +176,41 @@ internal class TileRasterCache(
         camera = viewport
         width = w
         height = h
-        visible.forEach { it.parent = null }
-        visible.clear()
         val rect = viewport.worldBoundsOf(0f, 0f, w.toFloat(), h.toFloat())
-        var level = log2(viewport.scale).roundToInt()
+        val zoom = log2(viewport.scale)
+        // A small reversal near a power of two should not force another whole
+        // level of bitmap uploads. Always refine to the nearest level at rest.
+        val current = visible.firstOrNull()?.key
+        var level = when {
+            !transforming -> zoom.roundToInt()
+            current != null && viewport.scale / current.density in 0.85..2.5 -> current.level
+            else -> floor(zoom).toInt()
+        }
         var step = EDGE / 2.0.pow(level)
         // Keep even very large screens bounded, without changing world coordinates.
         while ((ceil(rect.width / step) + 1) * (ceil(rect.height / step) + 1) > MAX_TILES) {
             level--
             step *= 2
         }
-        for (y in floor(rect.minY / step).toLong() until ceil(rect.maxY / step).toLong()) {
-            for (x in floor(rect.minX / step).toLong() until ceil(rect.maxX / step).toLong()) {
+        val x0 = floor(rect.minX / step).toLong()
+        val y0 = floor(rect.minY / step).toLong()
+        val x1 = ceil(rect.maxX / step).toLong()
+        val y1 = ceil(rect.maxY / step).toLong()
+        if (previous === strokes && visible.firstOrNull()?.key?.level == level &&
+            firstX == x0 && firstY == y0 && endX == x1 && endY == y1
+        ) {
+            // The camera changed but all tile snapshots and priorities remain usable.
+            if (!running && !ready) generate()
+            return
+        }
+        firstX = x0
+        firstY = y0
+        endX = x1
+        endY = y1
+        visible.forEach { it.parent = null }
+        visible.clear()
+        for (y in y0 until y1) {
+            for (x in x0 until x1) {
                 val key = TileKey(level, x, y)
                 val tile = cache.getOrPut(key) { Tile(key, snapshot(tree, key)) }
                 if (tile.ready) hits++ else misses++
@@ -157,12 +218,7 @@ internal class TileRasterCache(
             }
         }
         // Keep a small pan margin instead of filling the large-display budget on every device.
-        val capacity = (visible.size + 6).coerceIn(20, MAX_TILES)
-        while (cache.size > capacity) {
-            val oldest = cache.entries.iterator()
-            oldest.next().value.bitmap?.let(pool::retire)
-            oldest.remove()
-        }
+        trimTo((visible.size + 6).coerceIn(20, MAX_TILES))
         // Only reference parents still owned by the LRU. Never keep evicted images alive.
         for (tile in visible) {
             val k = tile.key
@@ -199,6 +255,8 @@ internal class TileRasterCache(
                     val valid = cache[tile.key] === tile
                     pool.record(start, valid)
                     if (valid) {
+                        if (Trace.isEnabled()) Trace.setCounter("IC_tileReady", System.nanoTime())
+                        bitmap.prepareToDraw()
                         tile.bitmap = bitmap
                         tile.image = bitmap.asImageBitmap()
                         tile.parent = null

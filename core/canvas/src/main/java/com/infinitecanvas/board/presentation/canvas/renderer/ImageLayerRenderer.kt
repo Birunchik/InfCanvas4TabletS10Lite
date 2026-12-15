@@ -43,7 +43,6 @@ internal fun DrawScope.drawUnpinnedImages(
             img.bounds
         }
 
-        // Отсечение до getOrLoad: иначе фото за пределами экрана запускали бы decode из draw-фазы.
         if (effectiveBounds.maxX < worldLeft || effectiveBounds.minX > worldRight ||
             effectiveBounds.maxY < worldTop || effectiveBounds.minY > worldBottom
         ) {
@@ -53,7 +52,7 @@ internal fun DrawScope.drawUnpinnedImages(
         val widthPx = (effectiveBounds.maxX - effectiveBounds.minX).toFloat().coerceAtLeast(1f)
         val heightPx = (effectiveBounds.maxY - effectiveBounds.minY).toFloat().coerceAtLeast(1f)
 
-        val bitmap = imageCache.getOrLoad(boardId, img.fileName)
+        val bitmap = imageCache.cached(boardId, img.fileName)
         if (bitmap != null) {
             drawBoardImage(
                 bitmap = bitmap,
@@ -64,7 +63,6 @@ internal fun DrawScope.drawUnpinnedImages(
                 dstHeight = heightPx
             )
         } else {
-            // getOrLoad из draw-фазы — побочный эффект, но decode идёт в IO; перерисовку разбудит onImageLoaded.
             drawRect(
                 color = Color(0x1A1B6EF3),
                 topLeft = Offset(effectiveBounds.minX.toFloat(), effectiveBounds.minY.toFloat()),
@@ -110,7 +108,7 @@ internal fun DrawScope.drawPinnedImages(
             size = Size(widthPx, heightPx)
         )
 
-        val bitmap = imageCache.getOrLoad(boardId, img.fileName)
+        val bitmap = imageCache.cached(boardId, img.fileName)
         if (bitmap != null) {
             drawBoardImage(
                 bitmap = bitmap,
@@ -143,7 +141,7 @@ internal fun DrawScope.drawPinnedImages(
  * Рисует картинку с неразрушающей обрезкой: [cropRect] — нормализованная область
  * исходного битмапа (0..1), которая растягивается на dst-прямоугольник.
  */
-private fun DrawScope.drawBoardImage(
+internal fun DrawScope.drawBoardImage(
     bitmap: ImageBitmap,
     cropRect: CropRect,
     dstMinX: Double,

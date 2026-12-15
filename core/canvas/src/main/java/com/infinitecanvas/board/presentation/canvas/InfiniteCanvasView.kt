@@ -93,6 +93,9 @@ fun InfiniteCanvasView(
         viewportState.worldBoundsOf(0f, 0f, canvasSize.width.toFloat(), canvasSize.height.toFloat())
     }
     val onTransformDebounced = rememberCanvasTransform(
+        boardId = boardId,
+        images = images,
+        imageCache = imageCache,
         quadtree = quadtree,
         viewportState = viewportState,
         contentTick = contentTick,
@@ -190,6 +193,7 @@ fun InfiniteCanvasView(
             visibleBounds = visibleBounds
         )
         DynamicCanvasLayer(
+            imageLoadTick = imageLoadTick,
             quadtree = quadtree,
             boardId = boardId,
             viewportState = viewportState,

@@ -243,6 +243,7 @@ internal class BoardRasterCache(
                     cachedStrokes = request.strokes
                     appendTarget = null
                     cachedDim = request.neededDim
+                    raster.bitmap.prepareToDraw()
                     cached = raster
                     if (old != null) pool.retire(old)
                     _version.intValue++

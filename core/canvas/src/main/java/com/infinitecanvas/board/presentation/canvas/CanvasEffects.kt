@@ -1,6 +1,8 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,13 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
+import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.spatial.Quadtree
 import com.infinitecanvas.board.presentation.canvas.raster.RasterCoordinator
 import com.infinitecanvas.board.presentation.canvas.raster.RasterMode
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 // завершённым и растровый кэш может пересобраться. Кадры жеста приходят каждые ~8–16 мс,
 // поэтому 80 мс достаточно, чтобы не сработать посреди зума.
 private const val GESTURE_END_DEBOUNCE_MS = 80L
+private const val RASTER_IDLE_MS = 5_000L
 
 // Дебаунс предварительной сборки растров драга выделения: не пересобираем их на каждый
 // кадр панорамирования/стирания, но успеваем до того, как пользователь нажмёт на выделение.
@@ -32,14 +35,16 @@ private const val PREWARM_DEBOUNCE_MS = 150L
 private const val SCENE_LOG_INTERVAL_MS = 500L
 
 
-// Холдер Job'а дебаунса: значение не участвует в композиции, поэтому обычный класс,
-// а не mutableStateOf (иначе Compose зря подписывался бы на него).
-private class TransformEndJob {
-    var job: Job? = null
+// Один таймер на жест. Движение пальцев лишь сдвигает срок завершения.
+private class TransformDeadline {
+    var uptimeMs = 0L
 }
 
 @Composable
 internal fun rememberCanvasTransform(
+    boardId: Long,
+    images: List<BoardImage>,
+    imageCache: BoardImageCache,
     quadtree: Quadtree,
     viewportState: ViewportState,
     contentTick: Int,
@@ -66,7 +71,7 @@ internal fun rememberCanvasTransform(
         coordinator,
         selectedStrokeIds,
         allStrokes,
-        viewportState,
+        if (selectedStrokeIds.isEmpty()) null else viewportState,
         canvasSize,
         interactionState.selectionDragActive
     ) {
@@ -93,33 +98,55 @@ internal fun rememberCanvasTransform(
     // GESTURE_END_DEBOUNCE_MS тихих кадров (жест отпущен). Пока true, растровый кэш
     // не пересобирается — иначе сборка тысяч Path выполнялась бы на каждый кадр зума.
     var isViewportTransforming by remember { mutableStateOf(false) }
-    val transformEndJob = remember { TransformEndJob() }
+    val deadline = remember { TransformDeadline() }
     val currentOnTransform by rememberUpdatedState(onTransform)
     val onTransformDebounced: (Float, Float, Float, Float, Float) -> Unit = remember {
         { panX: Float, panY: Float, zoom: Float, centroidX: Float, centroidY: Float ->
-            isViewportTransforming = true
-            transformEndJob.job?.cancel()
-            transformEndJob.job = rasterScope.launch {
-                delay(GESTURE_END_DEBOUNCE_MS)
-                isViewportTransforming = false
+            deadline.uptimeMs = SystemClock.uptimeMillis() + GESTURE_END_DEBOUNCE_MS
+            if (!isViewportTransforming) {
+                isViewportTransforming = true
+                rasterScope.launch {
+                    do {
+                        val remaining = deadline.uptimeMs - SystemClock.uptimeMillis()
+                        if (remaining <= 0L) break
+                        delay(remaining)
+                    } while (isActive)
+                    isViewportTransforming = false
+                }
             }
             currentOnTransform(panX, panY, zoom, centroidX, centroidY)
         }
     }
 
-    LaunchedEffect(coordinator, allStrokes, viewportState, canvasSize, isViewportTransforming, contentTick) {
+    LaunchedEffect(imageCache, boardId, images, viewportState.takeIf { images.isNotEmpty() }, canvasSize, isViewportTransforming) {
+        imageCache.prepare(boardId, images, viewportState, canvasSize.width, canvasSize.height, isViewportTransforming)
+    }
+
+    // Publish the plan during apply, before Canvas records this frame. Launching
+    // this in a coroutine can leave tiles.matches one camera update behind for
+    // the entire pinch. Bitmap generation still runs on the coordinator's worker.
+    DisposableEffect(coordinator, allStrokes, viewportState, canvasSize, isViewportTransforming, contentTick) {
         coordinator.request(mode, allStrokes, quadtree, viewportState, canvasSize, isViewportTransforming)
+        onDispose { /* The coordinator owns the tiles across camera updates. */ }
+    }
+
+    // Cancel expiration as soon as the next gesture starts or the board changes.
+    LaunchedEffect(coordinator, mode, isViewportTransforming) {
+        if (!isViewportTransforming && mode != RasterMode.VECTOR) {
+            delay(RASTER_IDLE_MS)
+            coordinator.trimInactive(mode)
+        }
     }
 
     // Инвалидация «грациозного отпускания» — тоже эффект: draw-фаза не имеет права
     // менять состояние (иначе сброс зависел бы от числа вызовов draw).
     LaunchedEffect(
         releaseGrace.version,
-        rasterCache.version,
-        tiles.version,
+        if (releaseGrace.hasContent) rasterCache.version else 0,
+        if (releaseGrace.hasContent) tiles.version else 0,
         allStrokes,
         selectedStrokeIds,
-        viewportState,
+        if (releaseGrace.hasContent) viewportState else null,
         canvasSize,
         interactionState.selectionDragActive
     ) {

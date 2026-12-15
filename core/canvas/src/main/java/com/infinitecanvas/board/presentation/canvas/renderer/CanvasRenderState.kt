@@ -18,7 +18,7 @@ internal class CanvasRenderState {
     val activeStrokeCache = ActiveStrokeCache()
 
     val activePath = Path()
-    val gridPath = Path()
+    val gridLines = GridLines()
     val selectionOutline = SelectionOutline()
 
     // Ёмкость с запасом: clear() не освобождает массив, поэтому после прогрева query не аллоцирует.

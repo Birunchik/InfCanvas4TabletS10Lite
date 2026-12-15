@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.canvas.renderer
 
+import android.os.Trace
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -65,7 +66,7 @@ internal fun StaticCanvasLayer(
         @Suppress("UNUSED_EXPRESSION")
         rasterCache.version
         @Suppress("UNUSED_EXPRESSION")
-        tiles.version
+        if (mode == RasterMode.TILES) tiles.version
         @Suppress("UNUSED_EXPRESSION")
         dragBackground.version
         // Снимок «грациозного отпускания»: сцена перерисовывается, когда он включился
@@ -94,7 +95,7 @@ internal fun StaticCanvasLayer(
             canvasWidth = canvasWidth,
             canvasHeight = canvasHeight,
             gridColor = gridColor,
-            gridPath = renderState.gridPath
+            gridLines = renderState.gridLines
         )
 
         val hasSelection = selectedStrokeIds.isNotEmpty()
@@ -169,7 +170,15 @@ internal fun StaticCanvasLayer(
         } else {
             val world = !selectionDragging && mode == RasterMode.WORLD
             val tiled = !selectionDragging && mode == RasterMode.TILES
-            val lodRaster = if (world) rasterCache.cachedFor(allStrokes) else null
+            // The coordinator retains a small overview during the pinch. Use it
+            // while tiles are incomplete, but avoid magnifying it beyond 2x.
+            val lodRaster = when {
+                world -> rasterCache.cachedFor(allStrokes)
+                tiled && !tiles.ready -> rasterCache.cachedFor(allStrokes)?.takeIf {
+                    it.bounds.width * viewportState.scale <= 2 * it.image.width
+                }
+                else -> null
+            }
             val prefix = if (world) rasterCache.prefixFor(allStrokes) else null
             if (lodRaster != null) {
                 // LOD рисуем в SCREEN-space с целыми координатами. Внутри world-трансформа
@@ -177,6 +186,7 @@ internal fun StaticCanvasLayer(
                 // семплировала весь битмап билинейно — сцена после отпускания жеста
                 // выглядела мыльнее, чем та же сцена в 1:1 во время жеста («мигание»
                 // резкости на отпускании).
+                if (Trace.isEnabled()) Trace.setCounter(if (world) "IC.world" else "IC.preview", System.nanoTime())
                 drawLodInScreenSpace(lodRaster, viewportState)
             } else if (prefix != null) {
                 drawLodInScreenSpace(prefix, viewportState)
@@ -216,12 +226,18 @@ internal fun StaticCanvasLayer(
                         filterQuality = FilterQuality.None
                     )
                 }
-            } else if (tiled && tiles.matches(
+            } else if (tiled && tiles.covered && tiles.matches(
                     allStrokes, viewportState, canvasWidth.roundToInt(), canvasHeight.roundToInt()
                 )
             ) {
+                if (Trace.isEnabled()) Trace.setCounter(if (tiles.ready) "IC.tiles" else "IC.pending", System.nanoTime())
                 tiles.draw(this, viewportState, renderState.pathCache)
             } else {
+                if (Trace.isEnabled()) Trace.setCounter(when {
+                    !tiled -> "IC.vector"
+                    tiles.matches(allStrokes, viewportState, canvasWidth.roundToInt(), canvasHeight.roundToInt()) -> "IC.warming"
+                    else -> "IC.miss"
+                }, System.nanoTime())
                 quadtree.query(visibleBounds, renderState.visibleStrokesBuffer)
                 renderState.sortVisibleStrokesIfChanged()
                 withTransform({
@@ -246,7 +262,8 @@ internal fun StaticCanvasLayer(
                         drawStrokeLayers(
                             visibleStrokes = renderState.visibleStrokesBuffer,
                             pathCache = renderState.pathCache,
-                            scale = viewportState.scale.toFloat()
+                            scale = viewportState.scale.toFloat(),
+                            minScreenSizePx = if (tiled) 0f else 1f
                         )
                     }
                 }

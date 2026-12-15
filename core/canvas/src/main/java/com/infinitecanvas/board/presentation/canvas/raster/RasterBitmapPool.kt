@@ -73,7 +73,8 @@ internal class RasterBitmapPool(
     @Synchronized
     fun release(bitmap: Bitmap) {
         free.addLast(bitmap)
-        while (free.size > 4 || free.sumOf { it.allocationByteCount.toLong() } > minOf(limit / 2, 16L * 1024 * 1024)) {
+        // Keep enough 516px tiles for the next pinch under the same byte ceiling.
+        while (free.size > 12 || free.sumOf { it.allocationByteCount.toLong() } > minOf(limit / 2, 16L * 1024 * 1024)) {
             bytes -= free.removeFirst().allocationByteCount
         }
     }

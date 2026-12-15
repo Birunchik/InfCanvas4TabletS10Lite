@@ -39,6 +39,7 @@ internal fun DynamicCanvasLayer(
     images: List<BoardImage>,
     selectedImageId: Long?,
     imageCache: BoardImageCache,
+    imageLoadTick: Int,
     allStrokes: List<Stroke>,
     activeBrush: Brush,
     selectedStrokeIds: Set<Long>,
@@ -75,6 +76,8 @@ internal fun DynamicCanvasLayer(
         }
     } else Modifier.fillMaxSize()
     Canvas(modifier = dynamicModifier) {
+        @Suppress("UNUSED_EXPRESSION")
+        imageLoadTick
         // activeTick: перерисовка при мутации gesture handler (рисование, лассо, ластик).
         @Suppress("UNUSED_EXPRESSION")
         renderState.activeTick

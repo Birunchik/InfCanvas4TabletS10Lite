@@ -1,15 +1,20 @@
 package com.infinitecanvas.board.presentation.canvas.renderer
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import android.graphics.Paint
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.infinitecanvas.board.domain.model.ViewportState
 import kotlin.math.floor
 
-// Все линии собираются в один Path и рисуются одним drawPath: drawLine на каждую — лишние
-// вызовы канвы. Координаты screen-space, поэтому толщина линий не зависит от масштаба.
-// Сетка однородная: без «основных» линий каждые 5 шагов (нет разделения на квадраты 5×5).
+// Four floats per segment, plus room for both edges on each axis.
+internal class GridLines {
+    val points = FloatArray(8 * (MAX_GRID_COLUMNS + 2))
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
+}
+
 internal fun DrawScope.drawBatchedWorldGrid(
     viewportState: ViewportState,
     worldLeft: Double,
@@ -19,36 +24,37 @@ internal fun DrawScope.drawBatchedWorldGrid(
     canvasWidth: Float,
     canvasHeight: Float,
     gridColor: Color,
-    gridPath: Path
+    gridLines: GridLines
 ) {
-    val fixedStep = 50.0
-    val visibleColumns = (worldRight - worldLeft) / fixedStep
-    // При зуме-ауте укрупняем шаг, чтобы число линий не росло как 1/scale.
-    val effectiveStep =
-        if (visibleColumns > MAX_GRID_COLUMNS) fixedStep * ZOOM_OUT_STEP_MULTIPLIER else fixedStep
+    val extent = maxOf(worldRight - worldLeft, worldBottom - worldTop)
+    if (!extent.isFinite()) return
+    var step = 50.0
+    while (extent > step * MAX_GRID_COLUMNS) step *= ZOOM_OUT_STEP_MULTIPLIER
 
-    val firstGridX = floor(worldLeft / effectiveStep) * effectiveStep
-    val firstGridY = floor(worldTop / effectiveStep) * effectiveStep
-
-    gridPath.reset()
-
-    var currentX = firstGridX
-    while (currentX <= worldRight) {
-        val screenX = viewportState.worldToScreenX(currentX)
-        gridPath.moveTo(screenX, 0f)
-        gridPath.lineTo(screenX, canvasHeight)
-        currentX += effectiveStep
+    val points = gridLines.points
+    var count = 0
+    val firstX = floor(worldLeft / step) * step
+    val firstY = floor(worldTop / step) * step
+    for (i in 0..MAX_GRID_COLUMNS + 1) {
+        val x = firstX + i * step
+        if (x > worldRight) break
+        val screenX = viewportState.worldToScreenX(x)
+        points[count++] = screenX
+        points[count++] = 0f
+        points[count++] = screenX
+        points[count++] = canvasHeight
     }
-
-    var currentY = firstGridY
-    while (currentY <= worldBottom) {
-        val screenY = viewportState.worldToScreenY(currentY)
-        gridPath.moveTo(0f, screenY)
-        gridPath.lineTo(canvasWidth, screenY)
-        currentY += effectiveStep
+    for (i in 0..MAX_GRID_COLUMNS + 1) {
+        val y = firstY + i * step
+        if (y > worldBottom) break
+        val screenY = viewportState.worldToScreenY(y)
+        points[count++] = 0f
+        points[count++] = screenY
+        points[count++] = canvasWidth
+        points[count++] = screenY
     }
-
-    drawPath(path = gridPath, color = gridColor, style = Stroke(width = 1f))
+    gridLines.paint.color = gridColor.toArgb()
+    drawIntoCanvas { it.nativeCanvas.drawLines(points, 0, count, gridLines.paint) }
 }
 
 private const val MAX_GRID_COLUMNS = 250

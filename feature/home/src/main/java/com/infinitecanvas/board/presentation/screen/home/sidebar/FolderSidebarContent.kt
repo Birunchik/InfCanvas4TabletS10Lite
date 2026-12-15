@@ -1,45 +1,51 @@
 package com.infinitecanvas.board.presentation.screen.home.sidebar
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import com.infinitecanvas.board.presentation.screen.home.pane.inactiveDuringExit
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.infinitecanvas.feature.home.R
-import com.infinitecanvas.designsystem.R as DesignSystemR
+import androidx.compose.ui.unit.sp
 import com.infinitecanvas.board.domain.model.Folder
+import com.infinitecanvas.board.presentation.screen.home.DragSelection
 import com.infinitecanvas.board.presentation.screen.home.FolderFilter
+import com.infinitecanvas.board.presentation.screen.home.animateLibraryTransition
+import com.infinitecanvas.board.presentation.screen.home.dragSelection
+import com.infinitecanvas.board.presentation.screen.home.pane.SelectionBar
+import com.infinitecanvas.board.presentation.screen.home.pane.SelectionHeader
+import com.infinitecanvas.feature.home.R
 
 @Composable
 internal fun FolderSidebarContent(
     folders: List<Folder>,
     selectedFilter: FolderFilter,
     selectedFolderIds: Set<Long>,
-    selectionMode: Boolean,
     onSelectFilter: (FolderFilter) -> Unit,
     onToggleFolderSelection: (Long) -> Unit,
+    onClearSelection: () -> Unit,
+    onRequestSettings: () -> Unit,
     onRequestCreateFolder: () -> Unit,
     onRequestDeleteSelectedFolders: () -> Unit,
     onRequestRenameFolder: (Folder) -> Unit,
@@ -48,101 +54,118 @@ internal fun FolderSidebarContent(
 ) {
     Column(
         modifier = modifier
-            // Ширина фиксирована: растянутая панель на планшете отъедает место у грида досок
-            .width(272.dp)
+            .width(280.dp)
             .fillMaxHeight()
-            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = stringResource(DesignSystemR.string.app_name),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        NavigationDrawerItem(
-            icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
-            label = { Text(stringResource(R.string.folder_all_boards)) },
-            selected = selectedFilter is FolderFilter.All,
-            onClick = { onSelectFilter(FolderFilter.All) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-        )
-
-        NavigationDrawerItem(
-            icon = { Icon(Icons.Default.FolderOff, contentDescription = null) },
-            label = { Text(stringResource(R.string.folder_unassigned)) },
-            selected = selectedFilter is FolderFilter.Unassigned,
-            onClick = { onSelectFilter(FolderFilter.Unassigned) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp))
-
-        Text(
-            text = stringResource(R.string.folders_section_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        SelectionHeader(
+            selectionBar = if (selectedFolderIds.isEmpty()) null else ({
+                SelectionBar(selectedFolderIds.size, onClearSelection, onRequestDeleteSelectedFolders)
+            }),
+            modifier = Modifier.fillMaxWidth().height(64.dp)
         ) {
-            items(
-                items = folders,
-                key = { it.id },
-                contentType = { "folder_item" }
-            ) { folder ->
-                val isSelected = selectedFilter is FolderFilter.Custom &&
-                        selectedFilter.folderId == folder.id
-                FolderSidebarItem(
-                    folder = folder,
-                    isSelected = isSelected,
-                    isSelectedForAction = folder.id in selectedFolderIds,
-                    selectionMode = selectionMode,
-                    onSelect = { onSelectFilter(FolderFilter.Custom(folder.id, folder.name)) },
-                    onToggleSelectionForAction = { onToggleFolderSelection(folder.id) },
-                    onRequestRename = { onRequestRenameFolder(folder) },
-                    onRequestDelete = { onRequestDeleteFolder(folder) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (selectedFolderIds.isNotEmpty()) {
-            FilledTonalButton(
-                onClick = onRequestDeleteSelectedFolders,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FolderOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.action_delete_selected))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        FilledTonalButton(
-            onClick = onRequestCreateFolder,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.CreateNewFolder,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
+            Spacer(Modifier.width(10.dp))
+            Icon(painterResource(R.drawable.library_mark), null, Modifier.width(42.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                stringResource(R.string.library_brand), fontSize = 25.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, maxLines = 1
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.action_create_folder))
         }
+        Spacer(Modifier.height(12.dp))
+        SidebarRow(Icons.Outlined.Layers, stringResource(R.string.folder_all_boards), selectedFilter is FolderFilter.All) {
+            onSelectFilter(FolderFilter.All)
+        }
+        SidebarRow(Icons.Outlined.Inbox, stringResource(R.string.folder_unassigned), selectedFilter is FolderFilter.Unassigned) {
+            onSelectFilter(FolderFilter.Unassigned)
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.folders_section_title).uppercase(),
+                style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onRequestCreateFolder) {
+                Icon(Icons.Default.Add, stringResource(R.string.action_create_folder))
+            }
+        }
+
+        val list = rememberLazyListState()
+        val motion = rememberFolderListMotion(list, folders, (selectedFilter as? FolderFilter.Custom)?.folderId)
+        val drag = remember(folders) { DragSelection() }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            motion.DepartingFolders { folder, position ->
+                FolderSidebarItem(
+                    folder = folder, modifier = position.inactiveDuringExit(true),
+                    isSelected = false, isSelectedForAction = false, selectionMode = false,
+                    onLongPress = {}, onSelect = {}, onToggleSelectionForAction = {},
+                    onRequestRename = {}, onRequestDelete = {}
+                )
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().dragSelection(drag, list) { position ->
+                    list.layoutInfo.visibleItemsInfo.firstOrNull {
+                        position.y >= it.offset && position.y < it.offset + it.size
+                    }?.index
+                },
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                itemsIndexed(
+                    items = folders,
+                    key = { _, folder -> folder.id },
+                    contentType = { _, _ -> "folder_item" }
+                ) { index, folder ->
+                    val isSelected = selectedFilter is FolderFilter.Custom &&
+                            selectedFilter.folderId == folder.id
+                    FolderSidebarItem(
+                        modifier = motion.item(folder.id),
+                        folder = folder,
+                        isSelected = isSelected,
+                        isSelectedForAction = folder.id in selectedFolderIds,
+                        selectionMode = selectedFolderIds.isNotEmpty(),
+                        onLongPress = {
+                            drag.start(index) { onToggleFolderSelection(folders[it].id) }
+                        },
+                        onSelect = { onSelectFilter(FolderFilter.Custom(folder.id, folder.name)) },
+                        onToggleSelectionForAction = { onToggleFolderSelection(folder.id) },
+                        onRequestRename = { onRequestRenameFolder(folder) },
+                        onRequestDelete = { onRequestDeleteFolder(folder) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        SidebarRow(Icons.Outlined.Settings, stringResource(R.string.action_settings), false, onRequestSettings)
+    }
+}
+
+@Composable
+private fun SidebarRow(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .sectionBackground(active)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+internal fun Modifier.sectionBackground(active: Boolean, selectedForAction: Boolean = false): Modifier {
+    val highlight = remember { Animatable(if (active) 1f else 0f) }
+    LaunchedEffect(active) { highlight.animateLibraryTransition(active, 240) }
+    val colors = MaterialTheme.colorScheme
+    return drawBehind {
+        if (selectedForAction) drawRect(colors.primaryContainer)
+        if (highlight.value > 0f) drawRect(colors.secondaryContainer, alpha = highlight.value)
     }
 }

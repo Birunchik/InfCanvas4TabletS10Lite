@@ -1,186 +1,137 @@
 package com.infinitecanvas.board.presentation.screen.home.pane
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.infinitecanvas.feature.home.R
-import com.infinitecanvas.board.domain.model.BoardSortOrder
 
-/**
- * Верхняя панель экрана досок: заголовок фильтра и три иконки справа —
- * поиск (открывает отдельный ввод), сортировка, настройки.
- *
- * Расположение задано требованием: иконка сортировки слева от поиска,
- * иконка настроек — справа от поиска. Порядок по убыванию близости к заголовку:
- * [настройки] [импорт] [поиск] [сортировка] | заголовок (слева), меню папок — слева.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BoardsTopBar(
     title: String,
-    sortOrder: BoardSortOrder,
+    selectionBar: (@Composable () -> Unit)?,
     onOpenDrawer: (() -> Unit)?,
-    onRequestSearch: () -> Unit,
+    search: TextFieldState,
     onRequestImport: () -> Unit,
-    onSelectSortOrder: (BoardSortOrder) -> Unit,
-    onRequestSettings: () -> Unit
+    onCreateBoard: () -> Unit
 ) {
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-
-    TopAppBar(
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                // Порядок по требованию: сортировка слева от поиска, настройки справа.
-                // Итоговое расположение слева направо: [сортировка] [поиск] [настройки].
-                Box {
-                    IconButton(
-                        onClick = { sortMenuExpanded = true },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = stringResource(R.string.action_sort)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        SortMenuItem(
-                            label = stringResource(R.string.sort_updated_desc),
-                            selected = sortOrder == BoardSortOrder.UPDATED_AT_DESC,
-                            onClick = {
-                                sortMenuExpanded = false
-                                onSelectSortOrder(BoardSortOrder.UPDATED_AT_DESC)
-                            }
-                        )
-                        SortMenuItem(
-                            label = stringResource(R.string.sort_updated_asc),
-                            selected = sortOrder == BoardSortOrder.UPDATED_AT_ASC,
-                            onClick = {
-                                sortMenuExpanded = false
-                                onSelectSortOrder(BoardSortOrder.UPDATED_AT_ASC)
-                            }
-                        )
-                        SortMenuItem(
-                            label = stringResource(R.string.sort_title_asc),
-                            selected = sortOrder == BoardSortOrder.TITLE_ASC,
-                            onClick = {
-                                sortMenuExpanded = false
-                                onSelectSortOrder(BoardSortOrder.TITLE_ASC)
-                            }
-                        )
-                        SortMenuItem(
-                            label = stringResource(R.string.sort_title_desc),
-                            selected = sortOrder == BoardSortOrder.TITLE_DESC,
-                            onClick = {
-                                sortMenuExpanded = false
-                                onSelectSortOrder(BoardSortOrder.TITLE_DESC)
-                            }
-                        )
-                    }
-                }
-                // Поиск — иконка вместо поля; открывает отдельный ввод.
-                IconButton(
-                    onClick = onRequestSearch,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.search_boards_hint)
-                    )
-                }
-                // Импорт доски из файла — правее поиска.
-                IconButton(
-                    onClick = onRequestImport,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.UploadFile,
-                        contentDescription = stringResource(R.string.action_import_board)
-                    )
-                }
-                // Настройки — правее импорта.
-                IconButton(
-                    onClick = onRequestSettings,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = stringResource(R.string.action_settings)
-                    )
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val query = search.text
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+    ) {
+        val wide = maxWidth >= 640.dp
+        val searchWidth = (maxWidth * 0.32f).coerceAtMost(360.dp)
+        val expanded = !wide && (searching || query.isNotEmpty())
+        val focus = LocalFocusManager.current
+        fun closeSearch() {
+            searching = false
+            search.clearText()
+            focus.clearFocus()
+        }
+        BackHandler(enabled = expanded && selectionBar == null) { closeSearch() }
+        Row(
+            Modifier.fillMaxWidth().height(if (wide) 80.dp else 64.dp)
+                .padding(horizontal = if (wide) 20.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onOpenDrawer != null) {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(Icons.Default.Menu, stringResource(R.string.action_open_folders))
                 }
             }
-        },
-        navigationIcon = {
-            if (onOpenDrawer != null) {
-                IconButton(
-                    onClick = onOpenDrawer,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = stringResource(R.string.action_open_folders)
-                    )
+            SelectionHeader(selectionBar, Modifier.weight(1f).fillMaxHeight()) {
+                if (!expanded) {
+                    SectionTransition(title, title, 12.dp, Modifier.weight(1f).padding(start = 4.dp)) { label ->
+                        Text(
+                            label, fontWeight = FontWeight.Bold, fontSize = if (wide) 38.sp else 22.sp,
+                            letterSpacing = (-0.8).sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (wide || expanded) {
+                    val requester = remember { FocusRequester() }
+                    val shape = RoundedCornerShape(8.dp)
+                    val width = if (wide) Modifier.width(searchWidth) else Modifier.weight(1f)
+                    Row(
+                        width.height(44.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Search, null, Modifier.size(20.dp))
+                        BasicTextField(
+                            state = search,
+                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).focusRequester(requester),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            onKeyboardAction = { focus.clearFocus() },
+                            decorator = { input ->
+                                Box {
+                                    if (query.isEmpty()) Text(
+                                        stringResource(R.string.search_boards_hint),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    input()
+                                }
+                            }
+                        )
+                        if (expanded || query.isNotEmpty()) {
+                            IconButton(onClick = { closeSearch() }) {
+                                Icon(Icons.Default.Close, stringResource(R.string.action_clear_search))
+                            }
+                        }
+                    }
+                    LaunchedEffect(expanded) { if (expanded && searching) requester.requestFocus() }
+                } else {
+                    IconButton(onClick = { searching = true }) {
+                        Icon(Icons.Default.Search, stringResource(R.string.search_boards_hint))
+                    }
+                }
+                if (!expanded) {
+                    IconButton(onClick = onRequestImport, modifier = Modifier.width(if (wide) 68.dp else 48.dp)) {
+                        Icon(Icons.Outlined.FileDownload, stringResource(R.string.action_import_board))
+                    }
+                    Button(
+                        onClick = onCreateBoard, shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(48.dp).widthIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = if (wide) 18.dp else 10.dp)
+                    ) {
+                        val label = stringResource(R.string.action_new_board)
+                        Icon(Icons.Default.Add, if (wide) null else label)
+                        if (wide) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
-    )
-}
-
-@Composable
-private fun SortMenuItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        trailingIcon = {
-            if (selected) {
-                Icon(Icons.Default.Check, contentDescription = null)
-            }
-        },
-        onClick = onClick
-    )
+    }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.AppSettings
+import com.infinitecanvas.board.domain.model.BoardGridSize
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.sortedForDisplay
 import com.infinitecanvas.board.domain.port.AppSettingsStore
@@ -14,6 +15,7 @@ import com.infinitecanvas.board.domain.port.BoardTransfer
 import com.infinitecanvas.board.domain.port.BoardTransferError
 import com.infinitecanvas.board.domain.repository.BoardRepository
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
@@ -26,11 +28,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 private fun <T> Set<T>.toggle(value: T): Set<T> =
     if (value in this) this - value else this + value
+
+internal data class OpenBoardEvent(val id: Long, val createdTitle: String? = null)
 
 /**
  * Состояние экрана собирается одним combine: порядок эмита предсказуем,
@@ -45,11 +50,12 @@ internal class HomeViewModel(
 
     private val _selectedFilter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     private val _searchQuery = MutableStateFlow("")
+    val searchQuery: String get() = _searchQuery.value
     private val _sortOrder = MutableStateFlow(BoardSortOrder.UPDATED_AT_DESC)
     private val selection = MutableStateFlow<HomeSelection>(HomeSelection.None)
 
     // Одноразовое событие: SharedFlow, а не StateFlow, иначе повторная навигация при рекомпозиции
-    private val _openBoardEvents = MutableSharedFlow<Long>(
+    private val _openBoardEvents = MutableSharedFlow<OpenBoardEvent>(
         replay = 0,
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
@@ -64,10 +70,12 @@ internal class HomeViewModel(
     private val _infoEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val infoEvents: SharedFlow<Int> = _infoEvents.asSharedFlow()
 
-    // Файл, готовый к передаче через share-sheet. UI подхватывает его, строит
-    // ACTION_SEND-интент и открывает системный «Поделиться».
-    private val _shareBoardEvents = MutableSharedFlow<File>(extraBufferCapacity = 1)
-    val shareBoardEvents: SharedFlow<File> = _shareBoardEvents.asSharedFlow()
+    private val _shareBoardEvents = MutableSharedFlow<List<File>>(extraBufferCapacity = 1)
+    val shareBoardEvents = _shareBoardEvents.asSharedFlow()
+    private val _exportReports = MutableSharedFlow<ExportReport>(extraBufferCapacity = 1)
+    val exportReports = _exportReports.asSharedFlow()
+    private val transferring = MutableStateFlow(false)
+    val transferInProgress: StateFlow<Boolean> = transferring
 
     private val errorHandler = CoroutineExceptionHandler { _, throwable ->
         _errorEvents.tryEmit(HomeError(R.string.error_operation_failed, throwable))
@@ -79,19 +87,16 @@ internal class HomeViewModel(
             FolderFilter.All -> repository.observeAllBoards()
             FolderFilter.Unassigned -> repository.observeUnassignedBoards()
             is FolderFilter.Custom -> repository.observeBoardsByFolder(filter.folderId)
-        }
+        }.map { boards -> filter to boards }
     }
 
-    // Пять источников данных + два набора выделения. combine на 7 потоков
-    // в kotlinx.coroutines нет (перегрузки до 5), поэтому собираем состояние
-    // из 5-поточного combine и отдельно добавляем выделение вторым combine.
+    // Фильтр приходит вместе со списком, иначе смена папки выглядит как перенос досок.
     private val contentState: StateFlow<HomeUiState> = combine(
         repository.observeFolders(),
         boardsFlow,
-        _selectedFilter,
         _searchQuery,
         _sortOrder
-    ) { folders, boards, filter, query, sortOrder ->
+    ) { folders, (filter, boards), query, sortOrder ->
         // Папку могли удалить или переименовать извне: без сверки фильтр останется указывать на несуществующий id
         val syncedFilter = if (filter is FolderFilter.Custom) {
             val actualFolder = folders.find { it.id == filter.folderId }
@@ -115,6 +120,8 @@ internal class HomeViewModel(
         HomeUiState(
             folders = folders,
             boards = filteredBoards.sortedForDisplay(sortOrder),
+            // Скрытые поиском доски тоже могут оставаться в выделении.
+            pinnedIds = boards.filter { it.isPinned }.mapTo(mutableSetOf()) { it.id },
             selectedFilter = syncedFilter,
             searchQuery = query,
             sortOrder = sortOrder
@@ -137,6 +144,10 @@ internal class HomeViewModel(
     val settings: StateFlow<AppSettings> = settingsStore.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
+    fun selectBoardGrid(grid: BoardGridSize) {
+        viewModelScope.launch(errorHandler) { settingsStore.setBoardGrid(grid) }
+    }
+
     fun setScribbleEraseEnabled(enabled: Boolean) {
         viewModelScope.launch(errorHandler) { settingsStore.setScribbleEraseEnabled(enabled) }
     }
@@ -146,6 +157,10 @@ internal class HomeViewModel(
     }
 
     fun selectFilter(filter: FolderFilter) {
+        val current = _selectedFilter.value
+        val sameFolder = current is FolderFilter.Custom && filter is FolderFilter.Custom &&
+            current.folderId == filter.folderId
+        if (current != filter && !sameFolder) clearSelection()
         _selectedFilter.value = filter
     }
 
@@ -184,7 +199,7 @@ internal class HomeViewModel(
         val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
-            ids.forEach { repository.deleteBoard(it) }
+            repository.deleteBoards(ids)
             if (selection.value == selected) clearSelection()
         }
     }
@@ -195,7 +210,7 @@ internal class HomeViewModel(
         val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
-            ids.forEach { repository.moveBoardToFolder(it, targetFolderId) }
+            repository.moveBoardsToFolder(ids, targetFolderId)
             if (selection.value == selected) clearSelection()
         }
     }
@@ -206,7 +221,7 @@ internal class HomeViewModel(
         val ids = selected.boardIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
-            ids.forEach { repository.setBoardPinned(it, isPinned) }
+            repository.setBoardsPinned(ids, isPinned)
             // Не снимаем выделение: пин — быстрая метка, можно продолжить выбирать.
         }
     }
@@ -217,10 +232,10 @@ internal class HomeViewModel(
         val ids = selected.folderIds
         if (ids.isEmpty()) return
         viewModelScope.launch(errorHandler) {
-            ids.forEach { repository.deleteFolder(it) }
+            repository.deleteFolders(ids)
             val filter = _selectedFilter.value
             if (filter is FolderFilter.Custom && filter.folderId in ids) {
-                _selectedFilter.value = FolderFilter.All
+                selectFilter(FolderFilter.All)
             }
             if (selection.value == selected) clearSelection()
         }
@@ -233,7 +248,7 @@ internal class HomeViewModel(
             val newId = repository.createFolder(trimmed, colorArgb)
             repository.observeFolders()
                 .first { list -> list.any { it.id == newId } }
-            _selectedFilter.value = FolderFilter.Custom(newId, trimmed)
+            selectFilter(FolderFilter.Custom(newId, trimmed))
         }
     }
 
@@ -250,7 +265,7 @@ internal class HomeViewModel(
             repository.deleteFolder(folderId)
             val current = _selectedFilter.value
             if (current is FolderFilter.Custom && current.folderId == folderId) {
-                _selectedFilter.value = FolderFilter.All
+                selectFilter(FolderFilter.All)
             }
         }
     }
@@ -259,7 +274,7 @@ internal class HomeViewModel(
     fun createAndOpenBoard(title: String) {
         viewModelScope.launch(errorHandler) {
             val boardId = createBoardInternal(title)
-            _openBoardEvents.tryEmit(boardId)
+            _openBoardEvents.tryEmit(OpenBoardEvent(boardId, title))
         }
     }
 
@@ -317,27 +332,85 @@ internal class HomeViewModel(
         viewModelScope.launch(errorHandler) {
             when (val result = boardTransfer.importBoard(sourceUri, targetFolderId)) {
                 is BoardImportResult.Success ->
-                    _openBoardEvents.tryEmit(result.boardId)
+                    _openBoardEvents.tryEmit(OpenBoardEvent(result.boardId))
                 is BoardImportResult.Failed ->
                     _errorEvents.tryEmit(HomeError(result.error.messageResId()))
             }
         }
     }
 
-    // Экспортирует доску в локальный файл для «Поделиться». Файл создаёт UI
-    // (знает cacheDir и имя), ViewModel пишет контент и по успеху эмитит
-    // shareBoardEvents — UI открывает share-sheet.
-    fun shareBoard(boardId: Long, destinationFile: File) {
+    private fun launchTransfer(block: suspend () -> Unit) {
+        if (!transferring.compareAndSet(false, true)) return
         viewModelScope.launch(errorHandler) {
-            when (val result = boardTransfer.exportBoard(boardId, destinationFile)) {
-                is BoardExportResult.Success ->
-                    _shareBoardEvents.tryEmit(destinationFile)
-                is BoardExportResult.Failed ->
-                    _errorEvents.tryEmit(HomeError(result.error.messageResId()))
+            try {
+                block()
+            } finally {
+                transferring.value = false
             }
         }
     }
+
+    // Поиск может скрыть часть выделения. Берём названия по зафиксированным id.
+    private suspend fun fileNames(ids: Set<Long>): Map<Long, String> {
+        val boards = repository.observeAllBoards().first().associateBy { it.id }
+        val used = mutableSetOf<String>()
+        return buildMap {
+            for (id in ids) {
+                val board = boards[id] ?: continue
+                val original = boardFileName(board.title)
+                var name = original
+                var number = 2
+                while (!used.add(name.lowercase())) {
+                    name = "${original.removeSuffix(".infcanvas")} (${number++}).infcanvas"
+                }
+                put(id, name)
+            }
+        }
+    }
+
+    fun shareBoards(ids: Set<Long>, cacheDir: File) {
+        if (ids.isEmpty()) return
+        launchTransfer {
+            val names = fileNames(ids)
+            if (names.size != ids.size) {
+                _errorEvents.emit(HomeError(R.string.error_transfer_board_not_found))
+                return@launchTransfer
+            }
+            val dir = createShareDirectory(cacheDir)
+            val files = mutableListOf<File>()
+            for ((id, name) in names) {
+                val file = File(dir, name)
+                when (val result = boardTransfer.exportBoard(id, file)) {
+                    is BoardExportResult.Success -> files.add(file)
+                    is BoardExportResult.Failed -> {
+                        _errorEvents.emit(HomeError(result.error.messageResId()))
+                        return@launchTransfer
+                    }
+                }
+            }
+            _shareBoardEvents.emit(files)
+        }
+    }
+
+    fun exportBoards(ids: Set<Long>, folder: BoardExportFolder) {
+        if (ids.isEmpty()) return
+        launchTransfer {
+            var saved = 0
+            for ((id, name) in fileNames(ids)) {
+                try {
+                    if (folder.write(boardTransfer, id, name) is BoardExportResult.Success) saved++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Сбой одного документа не должен прерывать экспорт остальных.
+                }
+            }
+            _exportReports.emit(ExportReport(saved, ids.size))
+        }
+    }
 }
+
+internal data class ExportReport(val saved: Int, val total: Int)
 
 private fun BoardTransferError.messageResId(): Int = when (this) {
     BoardTransferError.BOARD_NOT_FOUND -> R.string.error_transfer_board_not_found

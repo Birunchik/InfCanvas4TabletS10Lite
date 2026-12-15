@@ -1,13 +1,17 @@
 package com.infinitecanvas.board.presentation.screen.home
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -23,31 +27,48 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.BoardSummary
-import com.infinitecanvas.board.presentation.screen.home.pane.BoardsGridPane
-import java.io.File
 import com.infinitecanvas.board.presentation.screen.home.dialog.CreateFolderDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.DeleteConfirmationDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.MoveToFolderDialog
-import com.infinitecanvas.board.presentation.screen.home.dialog.SearchDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.SettingsDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.TextInputDialog
+import com.infinitecanvas.board.presentation.screen.home.pane.BoardActions
+import com.infinitecanvas.board.presentation.screen.home.pane.BoardsGridPane
+import com.infinitecanvas.board.presentation.screen.home.pane.SelectionBar
 import com.infinitecanvas.board.presentation.screen.home.sidebar.FolderSidebarContent
+import com.infinitecanvas.feature.home.R
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenBoard: (Long) -> Unit
 ) {
+    LibraryTheme { LibraryContent(viewModel, onOpenBoard) }
+}
+
+@Composable
+private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit) {
     val state by viewModel.uiState.collectAsState()
+    val search = rememberTextFieldState(viewModel.searchQuery)
+    LaunchedEffect(viewModel, search) {
+        snapshotFlow { search.text.toString() }.collect(viewModel::updateSearchQuery)
+    }
+    val transferring by viewModel.transferInProgress.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -70,25 +91,61 @@ internal fun HomeScreen(
     }
 
     LaunchedEffect(viewModel) {
-        viewModel.shareBoardEvents.collect { file ->
-            shareBoardFile(context, file)
+        viewModel.shareBoardEvents.collect { files ->
+            shareBoardFiles(context, files)
         }
     }
 
     LaunchedEffect(viewModel) {
-        viewModel.openBoardEvents.collect { boardId ->
-            onOpenBoard(boardId)
+        viewModel.exportReports.collect { report ->
+            snackbarHostState.showSnackbar(
+                context.getString(R.string.export_boards_result, report.saved, report.total)
+            )
+        }
+    }
+
+    val settledIds = remember(viewModel) { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(viewModel) {
+        viewModel.openBoardEvents.collectLatest { event ->
+            val query = state.searchQuery.trim()
+            if (event.createdTitle?.contains(query, ignoreCase = true) == true && state.boards.isNotEmpty()) {
+                // Room может сообщить о создании до или после события открытия.
+                // Не блокируем навигацию, если пользователь успел сменить папку.
+                val filter = state.selectedFilter
+                withTimeoutOrNull(1200L) {
+                    snapshotFlow {
+                        event.id in settledIds.value || state.selectedFilter != filter || state.searchQuery.trim() != query
+                    }.first { it }
+                }
+            }
+            onOpenBoard(event.id)
         }
     }
 
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
-    var showSearchDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     // Доска, для которой открыт системный диалог «Сохранить как». Хранится между
     // вызовом launch() и колбэком результата: колбэк сам по себе не знает, какую
     // доску экспортировали.
     var pendingExportBoard by remember { mutableStateOf<BoardSummary?>(null) }
+    var pendingIds by rememberSaveable { mutableStateOf(longArrayOf()) }
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        val ids = pendingIds.toSet()
+        pendingIds = longArrayOf()
+        if (tree != null) {
+            viewModel.exportBoards(ids, exportFolder(context.applicationContext.contentResolver, tree))
+        }
+    }
+    val exportSelected: () -> Unit = {
+        pendingIds = state.selectedBoardIds.toLongArray()
+        folderLauncher.launch(null)
+    }
+    val shareSelected: () -> Unit = {
+        viewModel.shareBoards(state.selectedBoardIds, context.cacheDir)
+    }
 
     // Импорт: открывает любой файл; несовпадение формата отфильтрует BoardTransfer.
     val importLauncher = rememberLauncherForActivityResult(
@@ -112,12 +169,29 @@ internal fun HomeScreen(
 
     val onRequestExportBoard: (BoardSummary) -> Unit = { board ->
         pendingExportBoard = board
-        exportLauncher.launch("${sanitizeFileName(board.title)}.infcanvas")
+        exportLauncher.launch(boardFileName(board.title))
     }
 
     val onRequestShareBoard: (BoardSummary) -> Unit = { board ->
-        val file = createShareFile(context, board.title)
-        viewModel.shareBoard(board.id, file)
+        viewModel.shareBoards(setOf(board.id), context.cacheDir)
+    }
+
+    val boardSelectionBar: (@Composable () -> Unit)? = if (state.selectedBoardIds.isEmpty()) null else {
+        {
+            SelectionBar(
+                count = state.selectedBoardIds.size,
+                onClear = viewModel::clearSelection,
+                onDelete = { dialogState = HomeDialogState.DeleteSelectedBoards },
+                boards = BoardActions(
+                    share = shareSelected,
+                    export = exportSelected,
+                    move = { dialogState = HomeDialogState.MoveSelectedBoards },
+                    pin = if (state.canPin) ({ viewModel.pinSelectedBoards(true) }) else null,
+                    unpin = if (state.canUnpin) ({ viewModel.pinSelectedBoards(false) }) else null,
+                    transferring = transferring
+                )
+            )
+        }
     }
 
     val folderNamesById = remember(state.folders) {
@@ -126,20 +200,23 @@ internal fun HomeScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val usePermanentDrawer = maxWidth >= 600.dp
+        val sidebarWidth = (maxWidth * 0.20f).coerceIn(224.dp, 280.dp)
 
         if (usePermanentDrawer) {
             PermanentNavigationDrawer(
                 drawerContent = {
                     PermanentDrawerSheet(
+                        modifier = Modifier.width(sidebarWidth),
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         FolderSidebarContent(
                             folders = state.folders,
                             selectedFilter = state.selectedFilter,
                             selectedFolderIds = state.selectedFolderIds,
-                            selectionMode = state.selectionMode,
                             onSelectFilter = viewModel::selectFilter,
                             onToggleFolderSelection = viewModel::toggleFolderSelection,
+                            onClearSelection = viewModel::clearSelection,
+                            onRequestSettings = { showSettingsDialog = true },
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
                             onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
@@ -150,12 +227,14 @@ internal fun HomeScreen(
             ) {
                 BoardsGridPane(
                     state = state,
+                    onGridSettled = { settledIds.value = it },
                     folderNamesById = folderNamesById,
                     onOpenDrawer = null,
-                    onRequestSearch = { showSearchDialog = true },
+                    search = search,
                     onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    onRequestSettings = { showSettingsDialog = true },
+                    boardGrid = settings.boardGrid,
+                    onSelectGrid = viewModel::selectBoardGrid,
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
                     onToggleBoardSelection = viewModel::toggleBoardSelection,
@@ -166,9 +245,7 @@ internal fun HomeScreen(
                     onRequestExportBoard = onRequestExportBoard,
                     onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
-                    onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
-                    onPinSelectedBoards = { viewModel.pinSelectedBoards(true) },
-                    onDeleteSelectedBoards = { dialogState = HomeDialogState.DeleteSelectedBoards },
+                    selectionBar = boardSelectionBar,
                     snackbarHostState = snackbarHostState
                 )
             }
@@ -179,17 +256,18 @@ internal fun HomeScreen(
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet {
+                    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                         FolderSidebarContent(
                             folders = state.folders,
                             selectedFilter = state.selectedFilter,
                             selectedFolderIds = state.selectedFolderIds,
-                            selectionMode = state.selectionMode,
                             onSelectFilter = { filter ->
                                 viewModel.selectFilter(filter)
                                 scope.launch { drawerState.close() }
                             },
                             onToggleFolderSelection = viewModel::toggleFolderSelection,
+                            onClearSelection = viewModel::clearSelection,
+                            onRequestSettings = { showSettingsDialog = true },
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
                             onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
@@ -200,12 +278,14 @@ internal fun HomeScreen(
             ) {
                 BoardsGridPane(
                     state = state,
+                    onGridSettled = { settledIds.value = it },
                     folderNamesById = folderNamesById,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onRequestSearch = { showSearchDialog = true },
+                    search = search,
                     onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    onRequestSettings = { showSettingsDialog = true },
+                    boardGrid = settings.boardGrid,
+                    onSelectGrid = viewModel::selectBoardGrid,
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
                     onToggleBoardSelection = viewModel::toggleBoardSelection,
@@ -216,22 +296,21 @@ internal fun HomeScreen(
                     onRequestExportBoard = onRequestExportBoard,
                     onRequestPinBoard = { viewModel.setBoardPinned(it.id, !it.isPinned) },
                     onDeleteBoard = { dialogState = HomeDialogState.DeleteBoard(it) },
-                    onMoveSelectedBoards = { dialogState = HomeDialogState.MoveSelectedBoards },
-                    onPinSelectedBoards = { viewModel.pinSelectedBoards(true) },
-                    onDeleteSelectedBoards = { dialogState = HomeDialogState.DeleteSelectedBoards },
+                    selectionBar = if (state.selectedFolderIds.isNotEmpty() && drawerState.isClosed) {
+                        {
+                            SelectionBar(
+                                count = state.selectedFolderIds.size,
+                                onClear = viewModel::clearSelection,
+                                onDelete = { dialogState = HomeDialogState.DeleteSelectedFolders }
+                            )
+                        }
+                    } else boardSelectionBar,
                     snackbarHostState = snackbarHostState
                 )
             }
         }
     }
 
-    if (showSearchDialog) {
-        SearchDialog(
-            initialQuery = state.searchQuery,
-            onDismiss = { showSearchDialog = false },
-            onQueryChange = viewModel::updateSearchQuery
-        )
-    }
 
     if (showSettingsDialog) {
         SettingsDialog(
@@ -266,6 +345,8 @@ internal fun HomeScreen(
 
         is HomeDialogState.RenameFolder -> TextInputDialog(
             title = stringResource(R.string.dialog_rename_folder_title),
+            isFolder = true,
+            folderColor = dialog.folder.colorArgb,
             initialValue = dialog.folder.name,
             confirmLabel = stringResource(R.string.action_save),
             onDismiss = { dialogState = HomeDialogState.None },
@@ -331,6 +412,7 @@ internal fun HomeScreen(
         )
 
         HomeDialogState.MoveSelectedBoards -> MoveToFolderDialog(
+            multiple = true,
             folders = state.folders,
             // Для набора досок нет единой текущей папки — начинаем выбор с нуля.
             currentFolderId = null,
@@ -361,35 +443,42 @@ internal fun HomeScreen(
 private fun Context.getStringRes(@StringRes resId: Int): String = getString(resId)
 
 /** MIME-тип контейнера доски (совпадает с расширением .infcanvas). */
-private const val INF_CANVAS_MIME = "application/x-infcanvas"
+internal const val INF_CANVAS_MIME = "application/x-infcanvas"
 
 /** Каталог в cacheDir для файлов, отдаваемых через FileProvider («Поделиться»). */
 private const val SHARED_BOARDS_DIR = "shared_boards"
 
-/** Превращает название доски в безопасное имя файла для «Сохранить как». */
-private fun sanitizeFileName(title: String): String {
+/** Общее имя файла для «Сохранить как» и «Поделиться». */
+internal fun boardFileName(title: String): String {
     val cleaned = title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
-    return cleaned.ifBlank { "board" }
+    return cleaned.ifBlank { "board" } + ".infcanvas"
 }
 
-/** Создаёт уникальный .infcanvas-файл в cacheDir/shared_boards/ для «Поделиться». */
-private fun createShareFile(context: Context, title: String): File {
-    val dir = File(context.cacheDir, SHARED_BOARDS_DIR).apply { mkdirs() }
-    return File(dir, "${sanitizeFileName(title)}_${System.currentTimeMillis()}.infcanvas")
+/** Каждая отправка получает отдельный каталог, даже если время отправки совпало. */
+internal fun createShareDirectory(cacheDir: File): File {
+    val dir = File(cacheDir, SHARED_BOARDS_DIR)
+    return File(dir, "${System.currentTimeMillis()}_${UUID.randomUUID()}")
 }
 
-/** Открывает системный share-sheet для готового .infcanvas-файла доски. */
-private fun shareBoardFile(context: Context, file: File) {
-    val authority = "${context.packageName}.fileprovider"
-    val uri = FileProvider.getUriForFile(context, authority, file)
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+internal fun boardShareIntent(uris: List<Uri>): Intent {
+    require(uris.isNotEmpty())
+    return Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
         type = INF_CANVAS_MIME
-        putExtra(Intent.EXTRA_STREAM, uri)
+        if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.first())
+        else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        clipData = ClipData.newRawUri(null, uris.first()).apply {
+            for (i in 1 until uris.size) addItem(ClipData.Item(uris[i]))
+        }
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+}
+
+private fun shareBoardFiles(context: Context, files: List<File>) {
+    val authority = "${context.packageName}.fileprovider"
+    val uris = files.map { FileProvider.getUriForFile(context, authority, it) }
     val chooser = Intent.createChooser(
-        sendIntent,
-        context.getString(R.string.share_board_chooser_title)
+        boardShareIntent(uris),
+        context.getString(if (files.size == 1) R.string.share_board_chooser_title else R.string.share_boards_title)
     )
     context.startActivity(chooser)
 }

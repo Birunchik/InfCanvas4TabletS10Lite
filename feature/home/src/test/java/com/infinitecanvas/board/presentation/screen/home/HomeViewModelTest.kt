@@ -4,6 +4,10 @@ import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
+import com.infinitecanvas.board.domain.port.BoardExportResult
+import com.infinitecanvas.board.domain.port.BoardTransferError
+import java.io.File
+import java.io.IOException
 import com.infinitecanvas.board.testing.FakeBoardRepository
 import com.infinitecanvas.board.testing.FakeAppSettingsStore
 import com.infinitecanvas.board.testing.FakeBoardTransfer
@@ -48,6 +52,51 @@ class HomeViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.uiState.collect { /* just drain */ }
         }
+    }
+
+    @Test
+    fun shareSelectedPreparesOneBatchAndResolvesNameCollisions() = runTest {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(board(1, "A/B"), board(2, "A:B"), board(3, "Other"))
+        }
+        val transfer = FakeBoardTransfer()
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), transfer)
+        val batches = mutableListOf<List<File>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.shareBoardEvents.collect { batches.add(it) }
+        }
+        vm.shareBoards(setOf(2L, 1L), File("cache"))
+        advanceUntilIdle()
+        assertEquals(listOf(2L, 1L), transfer.exportFileCalls.map { it.first })
+        assertEquals(listOf("A_B.infcanvas", "A_B (2).infcanvas"), batches.single().map { it.name })
+
+        transfer.exportResult = BoardExportResult.Failed(BoardTransferError.IO_ERROR)
+        vm.shareBoards(setOf(1L, 2L), File("cache"))
+        advanceUntilIdle()
+        assertEquals(1, batches.size)
+        assertTrue(!vm.transferInProgress.value)
+    }
+
+    @Test
+    fun folderExportContinuesAfterFailureAndReportsMissingBoards() = runTest {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(board(1, "One"), board(2, "Two"), board(3, "Three"))
+        }
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
+        val reports = mutableListOf<ExportReport>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.exportReports.collect { reports.add(it) }
+        }
+        val names = mutableListOf<String>()
+        vm.exportBoards(setOf(1L, 2L, 3L, 4L)) { _, id, name ->
+            names.add(name)
+            if (id == 1L) throw IOException()
+            if (id == 2L) BoardExportResult.Failed(BoardTransferError.IO_ERROR)
+            else BoardExportResult.Success
+        }
+        advanceUntilIdle()
+        assertEquals(listOf("One.infcanvas", "Two.infcanvas", "Three.infcanvas"), names)
+        assertEquals(ExportReport(1, 4), reports.single())
     }
 
     // --- 1. initial state --------------------------------------------------
@@ -163,7 +212,7 @@ class HomeViewModelTest {
         val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
         subscribe(vm)
 
-        val received = mutableListOf<Long>()
+        val received = mutableListOf<OpenBoardEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.openBoardEvents.collect { received += it }
         }
@@ -171,7 +220,7 @@ class HomeViewModelTest {
         vm.createAndOpenBoard("My Board")
         advanceUntilIdle()
 
-        assertEquals(listOf(99L), received)
+        assertEquals(listOf(OpenBoardEvent(99L, "My Board")), received)
         // Название уходит в репозиторий как есть (без автоподбора суффикса).
         assertEquals(listOf("My Board" to null), repo.createdBoards)
     }
@@ -332,7 +381,7 @@ class HomeViewModelTest {
         val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
         subscribe(vm)
 
-        val opened = mutableListOf<Long>()
+        val opened = mutableListOf<OpenBoardEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.openBoardEvents.collect { opened += it }
         }
@@ -551,6 +600,29 @@ class HomeViewModelTest {
         assertEquals(listOf(1L to 7L, 2L to 7L), repo.movedBoards.sortedBy { it.first })
         assertTrue(vm.uiState.value.selectedBoardIds.isEmpty())
         assertTrue(!vm.uiState.value.selectionMode)
+    }
+
+    @Test
+    fun `pin actions include selected boards hidden by search`() = runTest {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(board(1, "Alpha").copy(isPinned = true), board(2, "Beta"))
+        }
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), FakeBoardTransfer())
+        subscribe(vm)
+        vm.toggleBoardSelection(1)
+        vm.toggleBoardSelection(2)
+        vm.updateSearchQuery("Beta")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canPin && vm.uiState.value.canUnpin)
+
+        vm.pinSelectedBoards(false)
+        advanceUntilIdle()
+        assertEquals(listOf(1L to false, 2L to false), repo.pinnedBoards)
+        assertEquals(setOf(1L, 2L), vm.uiState.value.selectedBoardIds)
+
+        repo.allBoardsFlow.value = listOf(board(1, "Alpha"), board(2, "Beta"))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canPin && !vm.uiState.value.canUnpin)
     }
 
     @Test

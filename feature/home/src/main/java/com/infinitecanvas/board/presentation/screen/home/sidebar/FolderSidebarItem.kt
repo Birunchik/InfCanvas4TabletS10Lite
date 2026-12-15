@@ -1,9 +1,7 @@
 package com.infinitecanvas.board.presentation.screen.home.sidebar
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,19 +12,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,8 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.Folder
+import com.infinitecanvas.board.presentation.screen.home.LibraryAction
+import com.infinitecanvas.board.presentation.screen.home.LibraryOverflow
+import com.infinitecanvas.feature.home.R
 
 /**
  * Один элемент списка папок в sidebar: иконка + имя + overflow-меню.
@@ -58,37 +52,31 @@ internal fun FolderSidebarItem(
     selectionMode: Boolean,
     onSelect: () -> Unit,
     onToggleSelectionForAction: () -> Unit,
+    onLongPress: () -> Unit,
     onRequestRename: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-
-    val shape = RoundedCornerShape(28.dp)
-    val background = when {
-        isSelected -> MaterialTheme.colorScheme.secondaryContainer
-        isSelectedForAction -> MaterialTheme.colorScheme.primaryContainer
-        else -> Color.Transparent
-    }
+    val shape = RoundedCornerShape(8.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(48.dp)
             .clip(shape)
-            .background(background)
+            .sectionBackground(isSelected, isSelectedForAction)
             .combinedClickable(
                 onClick = {
                     // В режиме выделения клик переключает выделение, иначе открывает фильтр.
                     if (selectionMode) onToggleSelectionForAction() else onSelect()
                 },
-                onLongClick = onToggleSelectionForAction
+                onLongClick = onLongPress
             )
-            .padding(start = 16.dp, end = 4.dp),
+            .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Default.Folder,
+            imageVector = Icons.Outlined.Folder,
             contentDescription = null,
             tint = folder.colorArgb?.let { Color(it) }
                 ?: MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,52 +91,19 @@ internal fun FolderSidebarItem(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Box {
-            if (isSelectedForAction) {
-                // Галочка вместо троеточия: папка сейчас в active-выделении.
-                Icon(
-                    imageVector = Icons.Default.Done,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .padding(10.dp)
+        if (isSelectedForAction) {
+            Icon(
+                imageVector = Icons.Default.Done,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp).padding(13.dp)
+            )
+        } else {
+            LibraryOverflow(R.string.action_folder_options) {
+                listOf(
+                    LibraryAction(R.string.action_rename, Icons.Outlined.Edit, onRequestRename),
+                    LibraryAction(R.string.action_delete, Icons.Outlined.Delete, onRequestDelete, dividerBefore = true)
                 )
-            } else {
-                IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.action_folder_options),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_rename)) },
-                        onClick = {
-                            menuOpen = false
-                            onRequestRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.action_delete),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onRequestDelete()
-                        }
-                    )
-                }
             }
         }
     }

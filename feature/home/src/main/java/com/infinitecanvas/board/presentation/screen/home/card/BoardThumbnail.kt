@@ -35,7 +35,7 @@ internal fun BoardThumbnail(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val previewBackground = MaterialTheme.colorScheme.surfaceContainerHighest
+    val previewBackground = MaterialTheme.colorScheme.surface
 
     Box(
         modifier = modifier
@@ -74,7 +74,7 @@ internal fun BoardThumbnail(
 @Composable
 private fun EmptyBoardGridPlaceholder() {
     // Читаем цвета ДО Canvas: DrawScope не Composable, MaterialTheme внутри недоступен
-    val lineColor = MaterialTheme.colorScheme.outlineVariant
+    val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(

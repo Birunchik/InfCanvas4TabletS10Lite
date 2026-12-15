@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>InfCanvas · Разметка формул</title>
+<style>
+body { margin: 5vh auto; padding: 0 5vw; max-width: 900px; background: #f3f5f8; color: #192941; font: 16px/1.5 system-ui }
+header, nav { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between }
+h1 { margin:0; font-size: 1.65rem }
+p, output { color: #425570 }
+button, .file { font:inherit; font-weight:550; border:0; border-radius:12px; padding:10px 16px; background:#dfe7f3; color:inherit; cursor:pointer }
+.primary { background:#204fc0; color:white }
+button:disabled { opacity:.45; cursor:default }
+canvas, textarea { box-sizing:border-box; width:100%; border:1px solid #c9d4e4; border-radius:16px; background:white; margin:10px 0 18px }
+textarea { padding:16px; font:18px/1.5 monospace; resize:vertical }
+.file:focus-within, button:focus-visible { outline:3px solid #5184ff }
+.file input { position:absolute; width:1px; opacity:0 }
+#reviewed { width:20px; height:20px; vertical-align:middle }
+details, nav { margin-top:16px }
+</style>
+<header>
+  <h1>Разметка формул</h1>
+  <label class="file">Добавить JSONL<input type="file" id="files" multiple accept=".jsonl"></label>
+</header>
+<p>Сначала откройте сохранённую копию, затем новый экспорт. При конфликте подписей останется сверенная, при равном статусе — первая. Перед объединением появится запрос.</p>
+<details><summary>Как размечать формулы</summary>
+<p>Один пример — одна полная формула. Сохраняйте границы сумм, индексы, скобки и знаки ровно как написано, даже если в решении ошибка. Не добавляйте внешние $ или \[ \].</p>
+<p>Например, <code>\sum_{n=1}^{\infty}\frac{1}{n^2}</code>. Если часть записи обрезана или неразборчива, оставьте поле пустым. Сверяйте подпись с изображением перед подтверждением.</p>
+</details>
+<output id="status" aria-live="polite">Файлы обрабатываются на этом устройстве. Сохраняйте изменения перед закрытием страницы.</output>
+<main hidden>
+  <canvas width="1600" height="580" aria-label="Рукописная формула"></canvas>
+  <label for="latex">LaTeX без внешних знаков доллара</label>
+  <textarea id="latex" rows="3" spellcheck="false" placeholder="\sum_{n=1}^{\infty}\frac{1}{n^2}"></textarea>
+  <label><input id="reviewed" type="checkbox"> Сверено с рукописью</label>
+  <nav>
+    <button id="prev">← Назад</button>
+    <button id="next">Далее →</button>
+    <button id="skip">К непроверенной</button>
+    <button class="primary" id="save">Скачать JSONL</button>
+  </nav>
+</main>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const samples = new Map();
+let rows = [], index = 0, dirty = false;
+
+function parseLine(raw) {
+    const obj = JSON.parse(raw);
+    if (obj.version !== 1 || !obj.sampleId || !obj.strokes?.length ||
+        !(obj.latex === null || typeof obj.latex === "string") ||
+        !obj.strokes.every(s => s.points.length && s.points.every(p =>
+            Number.isFinite(p.x) && Number.isFinite(p.y)))) throw Error("Неверный формат");
+    const label = obj.latex || "";
+    return {id: obj.sampleId, raw, label, reviewed: obj.reviewed === true && !!label.trim()};
+}
+
+// Сохраняем исходную запись, включая 64-битные идентификаторы и время.
+function serialize(row) {
+    const raw = row.raw.replace(/("latex"\s*:\s*)(?:null|"(?:[^"\\]|\\.)*")/,
+        (_, prefix) => prefix + JSON.stringify(row.label.trim() || null));
+    const flag = /"reviewed"\s*:\s*(?:true|false)/;
+    const field = '"reviewed":' + row.reviewed;
+    return flag.test(raw) ? raw.replace(flag,field) : raw.replace(/}\s*$/,","+field+"}");
+}
+
+function draw(strokes) {
+    const canvas = $("canvas"), ctx = canvas.getContext("2d");
+    const w = canvas.width, h = canvas.height;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const stroke of strokes) for (const {x,y} of stroke.points) {
+        left = Math.min(left,x); top = Math.min(top,y);
+        right = Math.max(right,x); bottom = Math.max(bottom,y);
+    }
+    const scale = Math.min((w-100)/Math.max(1,right-left), (h-100)/Math.max(1,bottom-top));
+    ctx.clearRect(0,0,w,h);
+    ctx.lineJoin = ctx.lineCap = "round";
+    for (const stroke of strokes) {
+        ctx.strokeStyle = stroke.brush === "HIGHLIGHTER" ? "#ffbd4488" : "#182843";
+        ctx.lineWidth = Math.max(3, Math.min(20, stroke.baseSize * scale));
+        ctx.beginPath();
+        for (const {x,y} of stroke.points) {
+            const px = w/2 + (x-left-(right-left)/2)*scale;
+            const py = h/2 + (y-top-(bottom-top)/2)*scale;
+            ctx.lineTo(px,py);
+            if (stroke.points.length === 1) ctx.lineTo(px+0.1,py);
+        }
+        ctx.stroke();
+    }
+}
+
+function update() {
+    const count = rows.filter(r => r.label.trim()).length;
+    const checked = rows.filter(r => r.reviewed).length;
+    $("#reviewed").checked = rows[index].reviewed;
+    $("#reviewed").disabled = !rows[index].label.trim() || rows[index].label.trim().startsWith("$");
+    $("#status").textContent = "Пример " + (index+1) + " из " + rows.length +
+        "  ·  Подписано " + count + "  ·  Сверено " + checked + (dirty ? "  ·  Есть изменения" : "");
+    $("#prev").disabled = index === 0;
+    $("#next").disabled = index === rows.length-1;
+    $("#skip").disabled = checked === rows.length;
+}
+
+function show(i) {
+    index = i;
+    $("main").hidden = false;
+    $("#latex").value = rows[i].label;
+    draw(JSON.parse(rows[i].raw).strokes);
+    update();
+}
+
+$("#files").onchange = async event => {
+    const input = event.target;
+    input.disabled = true;
+    try {
+        const incoming = [];
+        for (const file of input.files) {
+            for (const line of (await file.text()).split(/\r?\n/)) {
+                if (line.trim()) incoming.push(parseLine(line));
+            }
+        }
+        if (!incoming.length) throw Error("Пустой файл");
+        const merged = new Map(samples);
+        for (const row of incoming) {
+            const old = merged.get(row.id);
+            if (old) {
+                const a = JSON.parse(old.raw), b = JSON.parse(row.raw);
+                if (a.boardId !== b.boardId || JSON.stringify(a.strokes) !== JSON.stringify(b.strokes)) {
+                    alert("Один ID относится к разным записям. Загрузка отменена.");
+                    return;
+                }
+                if (old.label.trim() && row.label.trim() && old.label.trim() !== row.label.trim()) {
+                    const keep = row.reviewed && !old.reviewed ? row : old;
+                    if (!confirm("Разные подписи к одной записи\n" + old.label + "\n" + row.label +
+                        "\nПродолжить и оставить «" + keep.label + "»? Отмена прервёт загрузку.")) return;
+                }
+            }
+            if (!old || (!old.label.trim() && row.label.trim()) || (row.reviewed && !old.reviewed))
+                merged.set(row.id,row);
+        }
+        if (samples.size) dirty = true;
+        for (const [id,row] of merged) samples.set(id,row);
+        rows = [...samples.values()];
+        show(index);
+    } catch {
+        alert("Не удалось прочитать JSONL. Проверьте, что это полный экспорт формул InfCanvas.");
+    } finally {
+        input.value = "";
+        input.disabled = false;
+    }
+};
+$("#latex").oninput = event => {
+    rows[index].label = event.target.value;
+    rows[index].reviewed = false;
+    dirty = true;
+    update();
+};
+$("#reviewed").onchange = event => {
+    rows[index].reviewed = event.target.checked;
+    dirty = true;
+    update();
+};
+$("#prev").onclick = () => show(index-1);
+$("#next").onclick = () => show(index+1);
+$("#skip").onclick = () => {
+    for (let j = 1; j <= rows.length; j++) {
+        const i = (index+j)%rows.length;
+        if (!rows[i].reviewed) { show(i); break; }
+    }
+};
+$("#save").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(rows.map(row => serialize(row)+"\n"),
+        {type:"application/octet-stream"}));
+    link.download = "InfCanvas-labeled-" + Date.now() + ".jsonl";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    dirty = false;
+    update();
+};
+window.onbeforeunload = event => {
+    if (dirty) { event.preventDefault(); event.returnValue = true; }
+};
+</script>
+</html>

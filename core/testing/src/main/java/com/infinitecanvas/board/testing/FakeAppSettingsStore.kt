@@ -1,6 +1,7 @@
 package com.infinitecanvas.board.testing
 
 import com.infinitecanvas.board.domain.model.AppSettings
+import com.infinitecanvas.board.domain.model.BoardGridSize
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,10 @@ class FakeAppSettingsStore(
 
     private val _settings = MutableStateFlow(initial)
     override val settings: Flow<AppSettings> = _settings.asStateFlow()
+
+    override suspend fun setBoardGrid(grid: BoardGridSize) {
+        _settings.update { it.copy(boardGrid = grid) }
+    }
 
     override suspend fun setScribbleEraseEnabled(enabled: Boolean) {
         _settings.update { it.copy(scribbleEraseEnabled = enabled) }

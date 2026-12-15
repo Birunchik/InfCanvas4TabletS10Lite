@@ -2,6 +2,7 @@ package com.infinitecanvas.board.data.local.storage
 
 import android.content.Context
 import com.infinitecanvas.board.domain.model.AppSettings
+import com.infinitecanvas.board.domain.model.BoardGridSize
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,13 +31,20 @@ internal class AppSettingsStoreImpl(context: Context) : AppSettingsStore {
         _settings.update { it.copy(airSelectDeleteEnabled = enabled) }
     }
 
+    override suspend fun setBoardGrid(grid: BoardGridSize) {
+        prefs.edit().putInt(KEY_BOARD_COLUMNS, grid.columns).apply()
+        _settings.update { it.copy(boardGrid = grid) }
+    }
+
     private fun load(): AppSettings = AppSettings(
+        boardGrid = BoardGridSize.fromColumns(prefs.getInt(KEY_BOARD_COLUMNS, 0)),
         scribbleEraseEnabled = prefs.getBoolean(KEY_SCRIBBLE_ERASE, true),
         airSelectDeleteEnabled = prefs.getBoolean(KEY_AIR_SELECT_DELETE, true)
     )
 
     private companion object {
         const val PREFS_NAME = "infcanvas_settings"
+        const val KEY_BOARD_COLUMNS = "board_grid_columns"
         const val KEY_SCRIBBLE_ERASE = "scribble_erase_enabled"
         const val KEY_AIR_SELECT_DELETE = "air_select_delete_enabled"
     }

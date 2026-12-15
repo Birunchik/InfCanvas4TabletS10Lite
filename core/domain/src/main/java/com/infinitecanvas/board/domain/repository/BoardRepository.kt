@@ -24,11 +24,18 @@ interface BoardRepository {
     // Доски папки не удаляются: FK onDelete=SET_NULL переводит их в «без папки».
     suspend fun deleteFolder(folderId: Long)
 
+    suspend fun deleteFolders(folderIds: Set<Long>) {
+        folderIds.forEach { deleteFolder(it) }
+    }
+
     suspend fun createBoard(title: String, folderId: Long? = null): Long
     suspend fun loadBoard(boardId: Long): BoardDocument?
 
-    /** Переключает «закрепление» доски (пин на Home). Возвращает новое значение флага. */
     suspend fun setBoardPinned(boardId: Long, isPinned: Boolean)
+    suspend fun setBoardsPinned(boardIds: Set<Long>, isPinned: Boolean) {
+        boardIds.forEach { setBoardPinned(it, isPinned) }
+    }
+
     // thumbnailPath=null — «не трогать превью», а не «удалить»: реализация
     // прокидывает null в COALESCE(:thumbnailPath, thumbnail_path).
     suspend fun saveBoardContent(
@@ -41,7 +48,15 @@ interface BoardRepository {
     )
     suspend fun renameBoard(boardId: Long, newTitle: String)
     suspend fun moveBoardToFolder(boardId: Long, targetFolderId: Long?)
+
+    suspend fun moveBoardsToFolder(boardIds: Set<Long>, targetFolderId: Long?) {
+        boardIds.forEach { moveBoardToFolder(it, targetFolderId) }
+    }
     suspend fun deleteBoard(boardId: Long)
+
+    suspend fun deleteBoards(boardIds: Set<Long>) {
+        boardIds.forEach { deleteBoard(it) }
+    }
 
     suspend fun getSuggestedBoardTitle(prefix: String): String
 }

@@ -14,6 +14,8 @@ import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.sortedForDisplay
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -58,6 +60,10 @@ internal class BoardRepositoryImpl(
     // Доски не трогаем: FK SET_NULL в Room переведёт их в «без папки».
     override suspend fun deleteFolder(folderId: Long) {
         dao.deleteFolder(folderId)
+    }
+
+    override suspend fun deleteFolders(folderIds: Set<Long>) {
+        dao.deleteFolders(folderIds)
     }
 
     // Сначала строка Room (нужен autoGenerate id), затем пустой payload. Если упасть
@@ -130,15 +136,30 @@ internal class BoardRepositoryImpl(
         dao.moveBoardToFolder(boardId, targetFolderId, System.currentTimeMillis())
     }
 
+    override suspend fun moveBoardsToFolder(boardIds: Set<Long>, targetFolderId: Long?) {
+        dao.moveBoardsToFolder(boardIds, targetFolderId, System.currentTimeMillis())
+    }
+
     override suspend fun setBoardPinned(boardId: Long, isPinned: Boolean) {
         dao.setBoardPinned(boardId, isPinned)
     }
 
+    override suspend fun setBoardsPinned(boardIds: Set<Long>, isPinned: Boolean) {
+        dao.setBoardsPinned(boardIds, isPinned)
+    }
+
     // Сначала строка в Room (источник истины), затем файлы: осиротевшие файлы
     // безопаснее строки, которая ссылается на уже удалённые данные.
-    override suspend fun deleteBoard(boardId: Long) {
-        dao.deleteBoard(boardId)
-        fileStorage.deleteBoardFiles(boardId)
-        imageStore.deleteAll(boardId)
+    override suspend fun deleteBoard(boardId: Long) = deleteBoards(setOf(boardId))
+
+    override suspend fun deleteBoards(boardIds: Set<Long>) {
+        // Room публикует одну перестановку. Файлы удаляем только после фиксации БД.
+        dao.deleteBoards(boardIds)
+        withContext(NonCancellable) {
+            for (id in boardIds) {
+                fileStorage.deleteBoardFiles(id)
+                imageStore.deleteAll(id)
+            }
+        }
     }
 }

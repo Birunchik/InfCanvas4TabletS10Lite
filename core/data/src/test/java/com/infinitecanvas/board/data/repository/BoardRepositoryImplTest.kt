@@ -129,6 +129,36 @@ class BoardRepositoryImplTest {
     }
 
     @Test
+    fun `group delete removes only the requested boards and their files`() = runTest {
+        val ids = setOf(repo.createBoard("a"), repo.createBoard("b"))
+        val other = repo.createBoard("c")
+        for (id in ids + other) {
+            repo.saveBoardContent(id, listOf(testStroke()), emptyList(), testViewport())
+        }
+        repo.deleteBoards(ids)
+        for (id in ids) {
+            assertThat(dao.getBoardById(id)).isNull()
+            assertThat(fileStorage.getBoardFile(id).exists()).isFalse()
+            coVerify(exactly = 1) { imageStore.deleteAll(id) }
+        }
+        assertThat(dao.getBoardById(other)).isNotNull()
+        assertThat(fileStorage.getBoardFile(other).exists()).isTrue()
+        coVerify(exactly = 0) { imageStore.deleteAll(other) }
+    }
+
+    @Test
+    fun `group folder deletion preserves boards and unrelated folders`() = runTest {
+        val removed = setOf(repo.createFolder("A"), repo.createFolder("B"))
+        val kept = repo.createFolder("C")
+        val boards = removed.map { repo.createBoard("Board $it", it) }
+        val other = repo.createBoard("Other", kept)
+        repo.deleteFolders(removed)
+        boards.forEach { assertThat(dao.getBoardById(it)!!.folderId).isNull() }
+        assertThat(dao.getBoardById(other)!!.folderId).isEqualTo(kept)
+        assertThat(repo.observeFolders().first().map { it.id }).containsExactly(kept)
+    }
+
+    @Test
     fun `deleteFolder does not delete boards only nulls folderId`() = runTest {
         val folderId = repo.createFolder(name = "F1")
         val boardId = repo.createBoard("inFolder", folderId = folderId)
@@ -221,6 +251,29 @@ class BoardRepositoryImplTest {
 
         repo.moveBoardToFolder(id, null)
         assertThat(dao.getBoardById(id)!!.folderId).isNull()
+    }
+
+    @Test
+    fun `group move changes only selected boards and supports unassigned`() = runTest {
+        val folder = repo.createFolder("Folder")
+        val ids = setOf(repo.createBoard("a"), repo.createBoard("b"))
+        val other = repo.createBoard("c")
+        for (target in listOf(folder, null)) {
+            repo.moveBoardsToFolder(ids, target)
+            ids.forEach { assertThat(dao.getBoardById(it)!!.folderId).isEqualTo(target) }
+            assertThat(dao.getBoardById(other)!!.folderId).isNull()
+        }
+    }
+
+    @Test
+    fun `group pin and unpin affect only selected boards`() = runTest {
+        val ids = setOf(repo.createBoard("a"), repo.createBoard("b"))
+        val other = repo.createBoard("c")
+        for (pinned in listOf(true, false)) {
+            repo.setBoardsPinned(ids, pinned)
+            ids.forEach { assertThat(dao.getBoardById(it)!!.isPinned).isEqualTo(pinned) }
+            assertThat(dao.getBoardById(other)!!.isPinned).isFalse()
+        }
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.infinitecanvas.board.data.local.db
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -26,6 +27,11 @@ internal interface BoardDao {
     // доски не удалятся, а станут «без папки».
     @Query("DELETE FROM folders WHERE id = :folderId")
     suspend fun deleteFolder(folderId: Long)
+
+    @Transaction
+    suspend fun deleteFolders(folderIds: Set<Long>) {
+        folderIds.forEach { deleteFolder(it) }
+    }
 
     // --- Доски ---
     // Свежие изменения сверху; тот же порядок должен сохраняться во всех трёх
@@ -72,13 +78,29 @@ internal interface BoardDao {
     @Query("UPDATE boards SET folder_id = :targetFolderId, updated_at = :updatedAt WHERE id = :boardId")
     suspend fun moveBoardToFolder(boardId: Long, targetFolderId: Long?, updatedAt: Long)
 
+    @Transaction
+    suspend fun moveBoardsToFolder(boardIds: Set<Long>, targetFolderId: Long?, updatedAt: Long) {
+        boardIds.forEach { moveBoardToFolder(it, targetFolderId, updatedAt) }
+    }
+
     // Пин не двигает updated_at: иначе закрепление поднимало бы доску в списке
     // «недавние» и ломало смысл сортировки по дате.
     @Query("UPDATE boards SET is_pinned = :isPinned WHERE id = :boardId")
     suspend fun setBoardPinned(boardId: Long, isPinned: Boolean)
 
+    // Наблюдатели получают сразу итоговую раскладку всей группы.
+    @Transaction
+    suspend fun setBoardsPinned(boardIds: Set<Long>, isPinned: Boolean) {
+        boardIds.forEach { setBoardPinned(it, isPinned) }
+    }
+
     @Query("DELETE FROM boards WHERE id = :boardId")
     suspend fun deleteBoard(boardId: Long)
+
+    @Transaction
+    suspend fun deleteBoards(boardIds: Set<Long>) {
+        boardIds.forEach { deleteBoard(it) }
+    }
 
     @Query("SELECT title FROM boards")
     suspend fun getAllBoardTitles(): List<String>

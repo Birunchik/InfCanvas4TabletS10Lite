@@ -1,5 +1,8 @@
 package com.infinitecanvas.board
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -7,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.FrameMetrics
 import android.view.View
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
@@ -20,6 +24,8 @@ import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.infinitecanvas.board.domain.model.BoardDocument
+import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.spatial.LassoSelector
@@ -30,6 +36,7 @@ import com.infinitecanvas.board.presentation.screen.board.BoardRoute
 import com.infinitecanvas.board.presentation.theme.ui.InfCanvasTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -39,12 +46,23 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** Opt-in. Use only on a device with permission to read the specified Download exports. */
+/**
+ * Opt-in. Run :app:connectedDebugAndroidTest with -PprofileBoards=true and
+ * android.testInstrumentationRunnerArguments.class set to this class.
+ * Use exportNumber=1 or 2 only with permission to read the corresponding Download export.
+ * cycles=0 exercises lasso and drag. Positive cycles repeat zoom with optional
+ * generated JPEGs (photos), reopening the same imported copy (opens) in one process.
+ * traceZoom=1 pairs the application's Perfetto counters with FrameMetrics.
+ * Set tracePauseMs to add an idle gap after the second pinch.
+ * Run memory comparisons separately, without tracing.
+ * Set settleMs to sample memory again after closing each activity.
+ */
 class BoardProfileTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val pid = Process.myPid()
-    private lateinit var view: View
+    private var activeView: View? = null
+    private val view: View get() = checkNotNull(activeView)
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
         instrumentation.uiAutomation.executeShellCommand(command)
@@ -74,13 +92,64 @@ class BoardProfileTest {
         } finally {
             file.delete()
         }
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            runBlocking { profile(container, id, board!!, scenario) }
+        val started = SystemClock.elapsedRealtime()
+        val settleMs = argument("settleMs", 0, 30_000)
+        repeat(argument("opens", 1, 20).coerceAtLeast(1)) { index ->
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                runBlocking { profile(container, id, board!!, scenario) }
+            }
+            activeView = null
+            val elapsed = (SystemClock.elapsedRealtime() - started) / 1000
+            Log.i(TAG, "open=${index + 1} elapsed=$elapsed stage=closed " + stats("meminfo $pid"))
+            if (settleMs > 0) {
+                runBlocking { delay(settleMs.toLong()) }
+                Log.i(TAG, "open=${index + 1} delayMs=$settleMs stage=settled " + stats("meminfo $pid"))
+            }
+        }
+    }
+
+    private fun argument(name: String, default: Int, limit: Int) =
+        InstrumentationRegistry.getArguments().getString(name)?.toIntOrNull()?.coerceIn(0, limit) ?: default
+
+    // Generate independent JPEG files in the sandbox. Never read the user's gallery.
+    private fun fixtures(app: AppContainer, id: Long, camera: ViewportState, w: Double, h: Double): List<BoardImage> {
+        val count = argument("photos", 0, 40)
+        if (count == 0) return emptyList()
+        val bitmap = Bitmap.createBitmap(1600, 1000, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        try {
+            return List(count) { i ->
+                val name = "profile_$i.jpg"
+                val file = app.imageStore.fileFor(id, name)
+                if (!file.exists()) {
+                    file.parentFile?.mkdirs()
+                    bitmap.eraseColor(0xffe6e9f2.toInt())
+                    repeat(320) { j ->
+                        paint.color = 0xff000000.toInt() or ((i * 33113 + j * 43973) and 0xffffff)
+                        canvas.drawCircle((j * 83 % 1600).toFloat(), (j * 59 % 1000).toFloat(), 51f, paint)
+                    }
+                    file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+                }
+                val x = (.055 + .19 * (i % 5)) * w
+                val y = (.32 + .32 * (i / 5 % 2)) * h
+                val left = (x - camera.offsetX) / camera.scale
+                val top = (y - camera.offsetY) / camera.scale
+                val width = w * .145 / camera.scale
+                BoardImage(9_000_000L + i, name, WorldBounds(left, top, left + width, top + width * .625), i)
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
     private suspend fun profile(app: AppContainer, id: Long, number: String, scenario: ActivityScenario<ComponentActivity>) {
-        val doc = requireNotNull(app.repository.loadBoard(id))
+        val source = requireNotNull(app.repository.loadBoard(id))
+        val fixtureCount = argument("photos", 0, 40)
+        val fixtureNames = (0 until fixtureCount).mapTo(HashSet()) { "profile_$it.jpg" }
+        val doc = if (fixtureCount == 0) source else source.copy(
+            images = source.images.filterNot { it.fileName in fixtureNames }
+        )
         val strokes = doc.strokes
         Log.i(TAG, "board=$number strokes=${strokes.size} points=${strokes.sumOf { it.points.size }} images=${doc.images.size}")
         val left = strokes.minOf { it.bounds.minX }
@@ -95,9 +164,12 @@ class BoardProfileTest {
             width * .5 - scale * (left + right) / 2,
             height * .57 - scale * (top + bottom) / 2, scale
         )
+        val cycles = argument("cycles", 0, 200)
+        val images = if (cycles > 0) fixtures(app, id, camera, width, height) else emptyList()
         scenario.onActivity { activity ->
             activity.setContent {
-                view = LocalView.current
+                val view = LocalView.current
+                activeView = view
                 DisposableEffect(view) {
                     val previous = view.keepScreenOn
                     view.keepScreenOn = true
@@ -107,12 +179,12 @@ class BoardProfileTest {
                     val repository = androidx.compose.runtime.remember {
                         object : BoardRepository by app.repository {
                             override suspend fun loadBoard(boardId: Long): BoardDocument {
-                                return doc.copy(viewport = camera)
+                                return doc.copy(viewport = camera, images = doc.images + images)
                             }
                         }
                     }
                     BoardRoute(id, repository, app.thumbnailGenerator, app.imageStore,
-                        app.idGenerator, app.applicationScope, app.settingsStore) {}
+                        app.idGenerator, app.applicationScope, app.settingsStore, app.formulaStore) {}
                 }
             }
         }
@@ -120,6 +192,34 @@ class BoardProfileTest {
         Log.i(TAG, "surface=${view.width}x${view.height}")
         val w = view.width.toFloat()
         Log.i(TAG, "board=$number stage=idle " + stats("meminfo $pid"))
+        if (cycles > 0) {
+            if (argument("traceZoom", 0, 1) == 1) {
+                lateinit var window: android.view.Window
+                scenario.onActivity { window = it.window }
+                require(cycles <= 8) { "Use at most 8 cycles per trace" }
+                val pauseMs = argument("tracePauseMs", 0, 10_000)
+                traceZoom(window, cycles, pauseMs) {
+                    repeat(cycles) {
+                        android.os.Trace.setCounter("IC_pinch", System.nanoTime())
+                        zoom(w)
+                        delay(1000)
+                        if (it == 1) delay(pauseMs.toLong())
+                    }
+                }
+                return
+            }
+            val start = SystemClock.elapsedRealtime()
+            repeat(cycles) { cycle ->
+                stats("gfxinfo $pid reset")
+                zoom(w)
+                val frames = stats("gfxinfo $pid")
+                delay(1000)
+                val seconds = (SystemClock.elapsedRealtime() - start) / 1000
+                Log.i(TAG, "board=$number photos=${images.size} cycle=${cycle + 1} seconds=$seconds $frames " +
+                    stats("meminfo $pid"))
+            }
+            return
+        }
         click("Лассо")
         val partial = InstrumentationRegistry.getArguments().getString("partial").toBoolean()
         val rightEdge = if (partial) .51f else .94f
@@ -161,13 +261,76 @@ class BoardProfileTest {
         gesture(1) { point(.03f, .76f) }
         click("Ручка")
         stats("gfxinfo $pid reset")
+        zoom(w)
+        Log.i(TAG, "board=$number stage=zoom " + stats("gfxinfo $pid") + " " + stats("meminfo $pid"))
+        delay(1000)
+        Log.i(TAG, "board=$number stage=end " + stats("meminfo $pid"))
+    }
+
+    // Only numeric frame timings and InfCanvas counters leave the device.
+    private suspend fun traceZoom(window: android.view.Window, cycles: Int, pauseMs: Int, block: suspend () -> Unit) =
+        kotlinx.coroutines.coroutineScope {
+            val config = """
+                buffers { size_kb: 4096 }
+                duration_ms: ${cycles * 4300 + 1400 + pauseMs}
+                data_sources { config {
+                    name: "linux.ftrace"
+                    ftrace_config {
+                        ftrace_events: "ftrace/print"
+                        atrace_apps: "${context.packageName}"
+                    }
+                } }
+            """.trimIndent()
+            val pipes = instrumentation.uiAutomation.executeShellCommandRw("perfetto --txt -c - -o -")
+            val trace = async(Dispatchers.IO) {
+                ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { it.write(config.toByteArray()) }
+                ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { it.readBytes() }
+            }
+            val frames = ArrayList<FrameMetrics>()
+            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+                frames.add(FrameMetrics(metrics))
+            }
+            delay(550)
+            withContext(Dispatchers.Main) {
+                window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+            try {
+                block()
+            } finally {
+                withContext(Dispatchers.Main) { window.removeOnFrameMetricsAvailableListener(listener) }
+            }
+            val data = trace.await().toString(Charsets.ISO_8859_1)
+            val markers = Regex("""C\|$pid\|IC\.(\w+)\|(\d{12,})""").findAll(data)
+                .associateTo(java.util.TreeMap<Long, String>()) { it.groupValues[2].toLong() to it.groupValues[1] }
+            // New bitmaps are candidates for upload. Actual GPU residency is driver-managed.
+            val events = Regex("""C\|$pid\|IC_(pinch|tileReady)\|(\d+)""").findAll(data)
+                .sortedBy { it.groupValues[2].toLong() }
+            val renders = mutableListOf<Int>()
+            for (event in events) {
+                if (event.groupValues[1] == "pinch") renders.add(0)
+                else if (renders.isNotEmpty()) renders[renders.lastIndex]++
+            }
+            Log.i(TAG, "tilesPerPinch=${renders.joinToString(",")}")
+            Log.i(TAG, "markers=${markers.size} frames=${frames.size}")
+            check(renders.size == cycles) { "Incomplete pinch trace" }
+            check(markers.isNotEmpty()) { "No Perfetto raster markers" }
+            val period = (1_000_000_000.0 / view.display.refreshRate).toLong()
+            for (frame in frames) {
+                val vsync = frame.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
+                val entry = markers.ceilingEntry(vsync) ?: continue
+                if (entry.key - vsync >= period) continue
+                fun us(metric: Int) = frame.getMetric(metric) / 1000
+                Log.i(TAG, "path=${entry.value} gpu=${us(FrameMetrics.GPU_DURATION)} " +
+                    "draw=${us(FrameMetrics.DRAW_DURATION)} sync=${us(FrameMetrics.SYNC_DURATION)} " +
+                    "commands=${us(FrameMetrics.COMMAND_ISSUE_DURATION)} total=${us(FrameMetrics.TOTAL_DURATION)}")
+            }
+        }
+
+    private suspend fun zoom(w: Float) {
         gesture(180, pinch = true) { i ->
             val t = 1f - kotlin.math.abs(i - 90) / 90f
             point(.48f - .1f * t, .57f, w * (.045f + .32f * t))
         }
-        Log.i(TAG, "board=$number stage=zoom " + stats("gfxinfo $pid") + " " + stats("meminfo $pid"))
-        delay(1000)
-        Log.i(TAG, "board=$number stage=end " + stats("meminfo $pid"))
     }
 
     private suspend fun click(label: String) {

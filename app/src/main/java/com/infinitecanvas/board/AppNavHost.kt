@@ -9,6 +9,7 @@ import androidx.navigation.navArgument
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
 import com.infinitecanvas.board.domain.port.BoardTransfer
+import com.infinitecanvas.board.domain.port.FormulaStore
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
@@ -24,7 +25,8 @@ fun AppNavHost(
     idGenerator: IdGenerator,
     applicationScope: CoroutineScope,
     settingsStore: AppSettingsStore,
-    boardTransfer: BoardTransfer
+    boardTransfer: BoardTransfer,
+    formulaStore: FormulaStore
 ) {
     val navController = rememberNavController()
 
@@ -59,6 +61,7 @@ fun AppNavHost(
                 imageStore = imageStore,
                 idGenerator = idGenerator,
                 applicationScope = applicationScope,
+                formulaStore = formulaStore,
                 settingsStore = settingsStore,
                 onNavigateBack = {
                     navController.popBackStack()

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,6 +17,12 @@ class InfraInstrumentedSmokeTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun formulaCollectionIsAvailableWithoutOpeningABoard() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue(AppContainer(context).formulaStore.count() >= 0)
+    }
 
     @Test
     fun composeTestRuleWorks() {

@@ -40,6 +40,7 @@ import kotlin.math.roundToInt
 internal fun BoardScreen(
     boardId: Long,
     viewModel: BoardViewModel,
+    formulas: FormulaCollection,
     imageStore: ImageStore,
     onNavigateBack: () -> Unit
 ) {
@@ -90,6 +91,7 @@ internal fun BoardScreen(
     val cropMode by viewModel.cropMode.collectAsState()
     val boardTitle by viewModel.boardTitle.collectAsState()
 
+    FormulaDialog(formulas)
     Box(modifier = Modifier.fillMaxSize()) {
         CanvasLayer(
             boardId = boardId,
@@ -102,6 +104,7 @@ internal fun BoardScreen(
             // Верхняя панель: название доски + домой (слева) + картинки (справа).
             BoardHeaderBar(
                 title = boardTitle,
+                onFormulas = { formulas.open(boardId, viewModel.strokes.value, selectedStrokeIds) },
                 createTempCameraFile = viewModel::createTempCameraFile,
                 onImageUriReady = { uri -> viewModel.insertImageFromUri(boardId, uri) },
                 onNavigateBack = handleExit,

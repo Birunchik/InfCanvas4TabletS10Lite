@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import java.io.File
 @Composable
 internal fun BoardHeaderBar(
     title: String,
+    onFormulas: () -> Unit,
     createTempCameraFile: () -> File,
     onImageUriReady: (Uri) -> Unit,
     onNavigateBack: () -> Unit,
@@ -63,6 +65,10 @@ internal fun BoardHeaderBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+
+            IconButton(onClick = onFormulas) {
+                Icon(Icons.Default.Functions, stringResource(R.string.formulas))
+            }
 
             ImageInsertButtons(
                 createTempCameraFile = createTempCameraFile,

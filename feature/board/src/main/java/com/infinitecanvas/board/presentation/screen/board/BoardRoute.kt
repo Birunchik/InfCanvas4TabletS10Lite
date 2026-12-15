@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
+import com.infinitecanvas.board.domain.port.FormulaStore
 import com.infinitecanvas.board.domain.port.IdGenerator
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
@@ -24,6 +25,7 @@ fun BoardRoute(
     idGenerator: IdGenerator,
     applicationScope: CoroutineScope,
     settingsStore: AppSettingsStore,
+    formulaStore: FormulaStore,
     onNavigateBack: () -> Unit
 ) {
     val viewModel: BoardViewModel = viewModel(
@@ -39,6 +41,7 @@ fun BoardRoute(
     BoardScreen(
         boardId = boardId,
         viewModel = viewModel,
+        formulas = viewModel { FormulaCollection(formulaStore) },
         imageStore = imageStore,
         onNavigateBack = onNavigateBack
     )

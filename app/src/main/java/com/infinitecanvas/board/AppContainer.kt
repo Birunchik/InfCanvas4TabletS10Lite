@@ -9,6 +9,7 @@ import com.infinitecanvas.board.data.local.storage.ImageAssetStorage
 import com.infinitecanvas.board.data.local.storage.ThumbnailGenerator
 import com.infinitecanvas.board.data.local.storage.createAppSettingsStore
 import com.infinitecanvas.board.data.local.storage.createBoardTransfer
+import com.infinitecanvas.board.data.local.storage.createFormulaStore
 import com.infinitecanvas.board.data.repository.createBoardRepository
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardThumbnailer
@@ -60,6 +61,7 @@ class AppContainer(context: Context) {
 
     // Глобальные настройки приложения (переключаемые фичи), поверх SharedPreferences.
     val settingsStore: AppSettingsStore by lazy { createAppSettingsStore(appContext) }
+    val formulaStore by lazy { createFormulaStore(appContext) }
 
     // Импорт/экспорт досок в самодостаточный файл (.infcanvas).
     val boardTransfer: BoardTransfer by lazy {

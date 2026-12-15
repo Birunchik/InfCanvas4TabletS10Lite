@@ -1,4 +1,16 @@
 <resources>
+    <string name="formulas">Примеры формул</string>
+    <string name="formula_total">На устройстве со всех досок — %1$d</string>
+    <string name="formula_backup">Примеры хранятся отдельно от досок. Перед удалением приложения экспортируйте коллекцию.</string>
+    <string name="formula_hint">Выделите одну формулу обычным или квадратным лассо и нажмите ∑.</string>
+    <string name="formula_ink">Выделено штрихов — %1$d. Подпись можно добавить после экспорта.</string>
+    <string name="formula_latex">LaTeX (необязательно)</string>
+    <string name="formula_save">Сохранить пример</string>
+    <string name="formula_export">Экспорт всех примеров в JSONL</string>
+    <string name="formula_close">Закрыть</string>
+    <string name="formula_saved">Пример сохранён на устройстве</string>
+    <string name="formula_exported">Коллекция выгружена</string>
+    <string name="formula_error">Операция не удалась. Проверьте доступ и свободное место.</string>
     <string name="brush_ballpoint">Ручка</string>
     <string name="brush_highlighter">Выделитель</string>
 

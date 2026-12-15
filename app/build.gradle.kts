@@ -28,7 +28,10 @@ android {
     buildTypes {
         debug {
             // Dedicated sandbox for opt-in device profiling, never replaces the user's app.
-            if (providers.gradleProperty("profileBoards").orNull == "true") {
+            if (providers.gradleProperty("formulaSandbox").orNull == "true") {
+                applicationIdSuffix = ".formulas"
+                sourceSets.getByName("debug").res.directories.add("src/formulaSandbox/res")
+            } else if (providers.gradleProperty("profileBoards").orNull == "true") {
                 applicationIdSuffix = ".profiling"
             }
         }

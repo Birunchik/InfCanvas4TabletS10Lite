@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
                     applicationScope = container.applicationScope,
                     settingsStore = container.settingsStore,
                     boardTransfer = container.boardTransfer,
+                    formulaStore = container.formulaStore,
                 )
             }
         }

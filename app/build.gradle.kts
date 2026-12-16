@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":feature:board"))
     implementation(project(":feature:home"))
+    implementation(project(":feature:settings"))
 
     implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.activity.compose)

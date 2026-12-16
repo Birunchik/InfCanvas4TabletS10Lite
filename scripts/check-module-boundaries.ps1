@@ -8,14 +8,15 @@ $violations = @()
 
 # Модуль → namespace и разрешённые project-зависимости (включая test-only).
 $modules = @(
-    @{ Path = 'app';              Namespace = 'com.infinitecanvas.board';           Allowed = @(':core:domain', ':core:data', ':core:designsystem', ':feature:board', ':feature:home') },
+    @{ Path = 'app';              Namespace = 'com.infinitecanvas.board';           Allowed = @(':core:domain', ':core:data', ':core:designsystem', ':feature:board', ':feature:home', ':feature:settings') },
     @{ Path = 'core/domain';      Namespace = 'com.infinitecanvas.board.domain';    Allowed = @() },
     @{ Path = 'core/data';        Namespace = 'com.infinitecanvas.board.data';      Allowed = @(':core:domain') },
     @{ Path = 'core/canvas';      Namespace = 'com.infinitecanvas.canvas';          Allowed = @(':core:domain', ':core:testing') },
     @{ Path = 'core/designsystem'; Namespace = 'com.infinitecanvas.designsystem';   Allowed = @() },
     @{ Path = 'core/testing';     Namespace = 'com.infinitecanvas.testing';         Allowed = @(':core:domain') },
-    @{ Path = 'feature/board';    Namespace = 'com.infinitecanvas.feature.board';   Allowed = @(':core:domain', ':core:canvas', ':core:testing') },
-    @{ Path = 'feature/home';     Namespace = 'com.infinitecanvas.feature.home';    Allowed = @(':core:domain', ':core:designsystem', ':core:testing') }
+    @{ Path = 'feature/board';    Namespace = 'com.infinitecanvas.feature.board';   Allowed = @(':core:domain', ':core:canvas', ':core:designsystem', ':core:testing') },
+    @{ Path = 'feature/home';     Namespace = 'com.infinitecanvas.feature.home';    Allowed = @(':core:domain', ':core:designsystem', ':core:testing') },
+    @{ Path = 'feature/settings'; Namespace = 'com.infinitecanvas.feature.settings'; Allowed = @(':core:domain', ':core:designsystem', ':core:testing') }
 )
 
 function Add-Violation {
@@ -75,8 +76,10 @@ Check-NoImports -ModulePath 'core/canvas' -Pattern '^import com\.infinitecanvas\
 Check-NoImports -ModulePath 'core/designsystem' -Pattern '^import com\.infinitecanvas\.(board\.data|canvas|feature)\.' -Reason 'core:designsystem must stay self-contained'
 
 # 6. Фичи общаются только через domain/разрешённые модули.
-Check-NoImports -ModulePath 'feature/board' -Pattern '^import com\.infinitecanvas\.(board\.data|board\.presentation\.screen\.home|feature\.home)\.' -Reason 'feature:board must not depend on data or feature:home'
-Check-NoImports -ModulePath 'feature/home' -Pattern '^import com\.infinitecanvas\.(board\.data|board\.presentation\.screen\.board|feature\.board)\.' -Reason 'feature:home must not depend on data or feature:board'
+foreach ($feature in @('board', 'home', 'settings')) {
+    $pattern = "^import com\.infinitecanvas\.(board\.data\.|(board\.presentation\.screen|feature)\.(?!$feature\.))"
+    Check-NoImports -ModulePath "feature/$feature" -Pattern $pattern -Reason "feature:$feature must not depend on data or other features"
+}
 
 # 7. Test-фикстуры не тянут UI.
 Check-NoImports -ModulePath 'core/testing' -Pattern '^import com\.infinitecanvas\.(board\.presentation|board\.data|canvas|feature)\.' -Reason 'core:testing must stay independent of UI/data modules'

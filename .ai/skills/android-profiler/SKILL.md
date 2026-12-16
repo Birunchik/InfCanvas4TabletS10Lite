@@ -9,7 +9,8 @@ description: Профилирование производительности, 
 
 ## Привязка к InfCanvas
 
-- **Пакет:** `com.infinitecanvas.board` (он же `applicationId` и `namespace` модуля `:app`).
+- Основной пакет — `com.infinitecanvas.board`. Для `BoardProfileTest` используется
+  `com.infinitecanvas.board.profiling`. Указывай фактический пакет в командах ADB.
 - **Сборка и установка debug-сборки:**
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gradle-issues.ps1 :app:installDebug
@@ -28,7 +29,33 @@ description: Профилирование производительности, 
 
 ---
 
+## Воспроизведение доски в отдельном пакете
+
+[BoardProfileTest](../../../app/src/androidTest/java/com/infinitecanvas/board/BoardProfileTest.kt)
+импортирует копию экспорта с устройства. Используй только разрешённый пользователем
+файл `/sdcard/Download/1.infcanvas` или `/sdcard/Download/2.infcanvas`. Значение
+`exportNumber` должно совпадать с именем файла без расширения. Пример для первого файла
+из корня проекта в PowerShell при подключённом устройстве.
+
+```powershell
+.\scripts\gradle-issues.ps1 -Task @(
+    ':app:connectedDebugAndroidTest',
+    '-PprofileBoards=true',
+    '-Pandroid.testInstrumentationRunnerArguments.class=com.infinitecanvas.board.BoardProfileTest',
+    '-Pandroid.testInstrumentationRunnerArguments.exportNumber=1',
+    '-Pandroid.testInstrumentationRunnerArguments.cycles=0'
+)
+```
+
+При `cycles=0` тест проверяет лассо и перемещение. Для масштабирования задай положительное
+число циклов. Аргументы `photos`, `opens` и `settleMs` задают число синтетических снимков,
+повторных открытий и задержку замера после закрытия. Память сравнивай отдельно от
+прогона с `traceZoom=1`. Проверь в отчёте, что `replay` действительно выполнился.
+
 ## Общий рабочий процесс (Workflow)
+
+Команды ниже рассчитаны на Bash. Замени `<PACKAGE_NAME>` на имя установленного пакета.
+Если `dsh-android` недоступен, воспроизведи сценарий на устройстве или через ADB.
 
 1. **Определи пакет приложения:** Если имя пакета неизвестно, найди `applicationId` в `build.gradle` / `build.gradle.kts` или посмотри активное окно:
    ```bash
@@ -43,7 +70,7 @@ description: Профилирование производительности, 
 
 ## 1. Поиск утечек памяти (LeakCanary)
 
-Если в debug-сборке подключён LeakCanary, он выводит полный граф утечки в Logcat.
+В текущей конфигурации LeakCanary не подключён. Если его добавили в debug-сборку, он выводит полный граф утечки в Logcat.
 
 1. Очисти буфер логов перед тестом:
    ```bash
@@ -66,17 +93,17 @@ adb shell dumpsys meminfo <PACKAGE_NAME>
 ```
 **На что смотреть:**
 - `Java Heap` и `Native Heap` — не растут ли бесконечно при повторном открытии экранов.
-- `Views` и `Activities` в разделе `Objects` — если экран закрыт, а счётчик `Activities` больше ожидаемого, есть утечка контекста.
+- `Views` и `Activities` в разделе `Objects` — если экран закрыт, а счётчик `Activities` больше ожидаемого, проверь цепочку удержания объектов в дампе памяти.
 
 ### Снятие полного дампа памяти (`.hprof`)
-Если нужно детально изучить объекты в куче:
+Для дампов и трассировок сначала создай каталог `mkdir -p build/profiling` из корня проекта.
 ```bash
 adb shell am dumpheap <PACKAGE_NAME> /data/local/tmp/heap.hprof
 sleep 3
-adb pull /data/local/tmp/heap.hprof ./heap.hprof
+adb pull /data/local/tmp/heap.hprof build/profiling/heap.hprof
 adb shell rm /data/local/tmp/heap.hprof
 # Конвертация в стандартный формат HPROF (если установлен Android SDK platform-tools):
-hprof-conv ./heap.hprof ./heap_converted.hprof
+hprof-conv build/profiling/heap.hprof build/profiling/heap_converted.hprof
 ```
 
 ---
@@ -92,7 +119,7 @@ hprof-conv ./heap.hprof ./heap_converted.hprof
 3. Останови запись и скачай файл:
    ```bash
    adb shell am profile stop <PACKAGE_NAME>
-   adb pull /data/local/tmp/cpu.trace ./cpu.trace
+   adb pull /data/local/tmp/cpu.trace build/profiling/cpu.trace
    adb shell rm /data/local/tmp/cpu.trace
    ```
 
@@ -150,7 +177,7 @@ data_sources: {
 }
 duration_ms: 5000
 EOF
-adb pull /data/misc/perfetto-traces/trace.perfetto-trace ./trace.perfetto-trace
+adb pull /data/misc/perfetto-traces/trace.perfetto-trace build/profiling/trace.perfetto-trace
 ```
 *(Полученный файл можно проанализировать через `trace_processor_shell` из Perfetto SDK или открыть в ui.perfetto.dev).*
 

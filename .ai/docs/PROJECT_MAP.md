@@ -1,41 +1,40 @@
 # PROJECT_MAP — InfCanvas project map
 
-Documents for agents live in `.ai/` (`AGENTS.md`, `docs/PROJECT_MAP.md`, `docs/TESTING.md`,
-`skills/`), so as not to clutter the repository root.
-
-Update this file when the module structure or the dependency graph changes.
-The numbers (files/lines) are a snapshot as of the last update date; verify with `git ls-files`.
+Check [settings.gradle.kts](../../settings.gradle.kts) for module membership and each
+`build.gradle.kts` for direct dependencies. Update this map when either changes.
 
 ## 1. Modules
 
 | Module | Type | What's inside | Public entry point |
 |---|---|---|---|
 | `:app` | Android application | `MainActivity`, `AppContainer.kt`, `AppNavHost.kt`, manifest, icons, backup/file_paths, smoke tests | `MainActivity` → `AppNavHost` |
-| `:core:domain` | Android library (no Compose/Room) | `model/` (`BoardSettings`, `AppSettings`, `CropRect`, `BoardSortOrder`/`sortedForDisplay`), `spatial/` (`Quadtree`, `LassoSelector`, `StrokeCrossing`), `repository/` (`BoardRepository`), `port/` (`ImageStore`, `BoardThumbnailer`, `AppSettingsStore`) | Kotlin classes and interfaces |
-| `:core:data` | Android library (Room + files) | `local/db/` (Room), `local/storage/` (`BoardFileStorage`, `ImageAssetStorage`, `ThumbnailGenerator` (ThumbnailRenderer + ThumbnailStrokeRenderer), `BoardTransferImpl` (BoardArchiveReader, BoardArchiveWriter, BoardImportService), `AppSettingsStoreImpl`), `repository/BoardRepositoryImpl` | port implementations; created in `AppContainer` |
-| `:core:canvas` | Android library (Compose) | `InfiniteCanvasView`, `gestures/` (`StylusButtonManager` — hover + air delete), `renderer/`, `StrokeGeometryCache`, `BoardImageCache` | `InfiniteCanvasView`, `BoardImageCache`, `ImageDecoder`, `computeSelectionWorldBounds` |
-| `:core:designsystem` | Android library (Compose) | `presentation/theme/ui/` (`Theme`, `Color`, `Type`), `colors.xml`, `themes.xml`, `app_name` | `InfCanvasTheme`, theme resources |
-| `:core:testing` | Android library | `FakeBoardRepository`, `FakeImageStore`, `FakeBoardThumbnailer`, `FakeAppSettingsStore`, `MainDispatcherRule`, `FakeClock`, `*Fixtures` | test fixtures (only `testImplementation`/`androidTestImplementation`) |
-| `:feature:home` | Android library (Compose) | `HomeScreen`, `HomeViewModel` (filter/search/sorting/multi-select + app settings), cards, dialogs (create board, folder with color, search, **settings**), sidebar, `strings.xml` | `HomeRoute` |
-| `:feature:board` | Android library (Compose) | `BoardScreen`, `BoardViewModel` (unified undo/redo history, crop state, settings), 4 controllers, `BoardHeaderBar`/`BoardTopBar`/`BoardBottomHud`, palette, `strings.xml` | `BoardRoute` |
+| `:core:domain` | Android library (no Compose/Room) | `model/` (`BoardSettings`, `AppSettings`, `CropRect`, `BoardSortOrder`/`sortedForDisplay`), `spatial/` (`Quadtree`, `LassoSelector`, `StrokeCrossing`), `repository/` (`BoardRepository`), `port/` (`ImageStore`, `BoardThumbnailer`, `AppSettingsStore`, `BoardTransfer`, `FormulaStore`, `IdGenerator`) | Kotlin classes and interfaces |
+| `:core:data` | Android library (Room + files) | `local/db/` (Room), `local/storage/` (`BoardFileStorage`, `ImageAssetStorage`, `ThumbnailGenerator` (ThumbnailRenderer + ThumbnailStrokeRenderer), `BoardTransferImpl` (BoardArchiveReader, BoardArchiveWriter, BoardImportService), `AppSettingsStoreImpl`, `FormulaStoreImpl.kt`), `AtomicLongIdGenerator`, `repository/BoardRepositoryImpl` | port implementations; created in `AppContainer` |
+| `:core:canvas` | Android library (Compose) | `InfiniteCanvasView`, `gestures/` (`StylusButtonManager` — hover + air delete), `renderer/`, `StrokeGeometryCache`, `BoardImageCache`, `raster/` | `InfiniteCanvasView`, `LassoMode`, `BoardImageCache`, `ImageDecoder`, `computeSelectionWorldBounds` |
+| `:core:designsystem` | Android library (Compose) | `presentation/theme/ui/` (`Theme`, `LibraryTheme`, `Color`, `Type`), `colors.xml`, `themes.xml`, `app_name` | `InfCanvasTheme`, `LibraryTheme`, theme resources |
+| `:core:testing` | Android library | `FakeBoardRepository`, `FakeImageStore`, `FakeBoardThumbnailer`, `FakeAppSettingsStore`, `FakeBoardTransfer`, `FakeIdGenerator`, `MainDispatcherRule`, `FakeClock`, `*Fixtures` | test fixtures (only `testImplementation`/`androidTestImplementation`) |
+| `:feature:home` | Android library (Compose) | `HomeScreen`, `HomeViewModel`, adaptive grid, inline search, drag selection, folder sidebar, grid size, import, export and sharing | `HomeRoute` |
+| `:feature:settings` | Android library (Compose) | `SettingsScreen`, `SettingsViewModel`, global gesture switches | `SettingsRoute` |
+| `:feature:board` | Android library (Compose) | `BoardScreen`, `BoardViewModel` (unified undo/redo history, crop state, settings), 5 controllers, `FormulaCollection`, `ScreenshotShare.kt`, `BoardHeaderBar`/`BoardTopBar`/`BoardBottomHud`, palette, `strings.xml` | `BoardRoute` |
 
 `build-logic/` — an included build with the convention plugins `infcanvas.android.library`
 and `infcanvas.android.compose` (compileSdk 37.1, minSdk 31, Java 11, Compose, testOptions).
 Applied in all library modules (`:core:*`, `:feature:*`); `:app` stays
 on the application plugin and sets its own buildType settings.
 
-## 2. Dependency graph (actual)
+## 2. Direct project dependencies
 
-```
-:app ──> :feature:home ──> :core:designsystem
- │             └────────> :core:domain
- ├──> :feature:board ──> :core:canvas ──> :core:domain
- │             └────────> :core:domain
- ├──> :core:data ───────> :core:domain
- └──> :core:designsystem
+| From | Production dependencies |
+|---|---|
+| `:app` | `:core:domain`, `:core:data`, `:core:designsystem`, `:feature:home`, `:feature:board`, `:feature:settings` |
+| `:feature:home`, `:feature:settings` | `:core:domain`, `:core:designsystem` |
+| `:feature:board` | `:core:domain`, `:core:canvas`, `:core:designsystem` |
+| `:core:canvas` | `:core:domain` |
+| `:core:data`, `:core:testing` | `:core:domain` via `api` |
+| `:core:domain`, `:core:designsystem` | None |
 
-test-only: modules ──> :core:testing ──> :core:domain
-```
+`:core:canvas`, `:feature:home` and `:feature:settings` use `:core:testing` in both test source sets.
+`:feature:board` uses it in unit tests only.
 
 - `:app` needs `:core:data` only for `AppContainer`; nobody else goes into data.
 - `:feature:*` do not depend on `:core:data` or on each other.
@@ -71,45 +70,53 @@ It also runs in the CI `boundaries` job.
   `ThumbnailGenerator`, `AppSettingsStoreImpl` (SharedPreferences, exposed via `createAppSettingsStore`).
 - **Domain:** `Stroke`/`WorldBounds` (we maintain the `min <= max` invariant ourselves), `Brush.calculateWidth`
   (the single source of width — don't duplicate), `Quadtree` (not thread-safe, Main only),
-  `StrokeCrossing` (proper-spelling segment crossings for scribble-erase), `CropRect`
+  `ScribbleGesture` (zigzag mask), `StrokeCrossing` (coverage and nearby dots), `CropRect`
   (normalized non-destructive crop), `BoardSettings` (per-board palette/brush size, persisted in the board
-  file), `AppSettings` + `AppSettingsStore` (app-global feature flags).
+  file), `AppSettings` + `AppSettingsStore` (global toggles and grid size).
 - **Canvas:** `InfiniteCanvasView` (StaticCanvasLayer + DynamicCanvasLayer, CanvasEffects), `CanvasGestureHandler`
   (gesture priorities matter; `internal`), `CanvasRenderState` (allocation-free buffers),
   `StrokeGeometryCache` (`internal`), `StylusButtonManager` (eraser/lasso hover cursors + air select/delete),
   `ImageGestureHandler` (image drag/resize + crop corners), `OverlayRenderer` (selection/eraser/lasso/crop overlays).
+  `CanvasTool.LASSO` has three `LassoMode` values in `:core:canvas` — `FREEHAND`, `RECTANGLE`,
+  `SCREENSHOT`. For cached rendering see `RasterCoordinator`, `BoardRasterCache` and
+  `TileRasterCache`. For snapshots see `ScreenshotRaster.kt` and `ScreenshotShare.kt`.
 - **Screens:** `BoardRoute` → `BoardViewModel` (unified undo/redo history of strokes+images+selection,
   crop state, app settings) + `BoardHistory`, `BoardSaveCoordinator` and 5 controllers (stroke/image/tool/viewport/crop); `HomeRoute` → `HomeViewModel`
-  (filter, search, `BoardSortOrder`, multi-select `HomeSelection`, app settings + one-shot events
+  (filter, search, `BoardSortOrder`, multi-select `HomeSelection`, grid size + one-shot events
   for navigation/errors). The board order is computed by the domain: `sortedForDisplay(BoardSortOrder)`.
 
 ## 5. Storage contracts
 
 ### 5.1 Board format (file)
 
-**This section is the single source of truth for the board layout** — agents' `AGENTS.md` only
-points here. The KDoc in `BoardFileStorage.kt` states the same contract.
+[BoardFileStorage.kt](../../core/data/src/main/java/com/infinitecanvas/board/data/local/storage/BoardFileStorage.kt)
+writes `filesDir/boards/board_<id>.bin` via `DataOutputStream` (big-endian).
+Keep `writePayload` and `readPayloadStrict` in sync. Bump `FORMAT_VERSION` for layout changes.
 
-`core/data/.../storage/BoardFileStorage.kt`: `MAGIC = "ICB1"`, `FORMAT_VERSION = 2`,
-current version only (old ones are not read; a foreign version reads as an empty board).
-Full field order (it is fixed — changing it means `FORMAT_VERSION++`):
+| Record | Fields in write order |
+|---|---|
+| Header | `Int` magic 0x49434231 (ICB1), `Int` version 2 |
+| Viewport | `Double` offsetX, offsetY, scale |
+| Strokes | `Int` count, then each stroke |
+| Stroke | `Long` id, `Int` brush code, `Int` ARGB, `Float` baseSize, `Float` opacity, bounds, `Int` point count, then each point |
+| Point | `Double` x, `Double` y, `Float` pressure, `Long` timestampMs |
+| Images | `Int` count, then each image |
+| Image | `Long` id, `writeUTF` fileName, bounds, `Int` zIndex, `Boolean` isPinned, four `Float` crop coordinates (minU, minV, maxU, maxV) |
+| Settings | `Int` palette count, one `Int` ARGB per color, `Float` brushSize |
 
-- top level: `magic, version, viewport, strokes, images, settings`;
-- inside a stroke: `id, brush.code, color, baseSize, opacity, bounds, points`;
-- inside an image: `id, fileName, bounds, zIndex, isPinned, cropRect`;
-- `settings` (at the end, after images): palette count + colors, then brush size.
+Both bounds records contain four `Double` values (minX, minY, maxX, maxY).
+The decoder clamps counts to 0–1,000,000 strokes, 0–1,000,000 points **per stroke**,
+0–10,000 images and 0–10 colors. An empty palette restores `BoardSettings.DEFAULT_PALETTE`.
+Brush size is clamped to 4–32.
 
 The brush type is written as a stable code, **not `ordinal`**: `CODE_BALLPOINT = 0`,
 `CODE_HIGHLIGHTER = 3` (`brushTypeCode`/`brushTypeFromCode`). The `BrushType` constants may be
 reordered, the codes may not; an unknown code reads as `BALLPOINT` (old boards keep their strokes).
 Code 3 stays reserved for the highlighter so old boards need no migration.
 
-`settings` carries the per-board palette (max 10) and brush size; each image also carries a
-normalized `cropRect` (non-destructive crop). Counters from the file are clamped by
-`MAX_STROKE_COUNT/MAX_POINT_COUNT/MAX_IMAGE_COUNT/MAX_PALETTE_COUNT` (OOM protection).
-A bad MAGIC or version yields an empty board (`BoardFormatException` is swallowed on normal read),
-but a truncated file is **not** swallowed — it fails with `EOFException` so a corrupt board does not
-pose as empty. Import uses `readPayloadStrict`, where a foreign version must be an error.
+A missing or zero-length local file, bad magic or unsupported version yields an empty board.
+For a nonempty file truncated during decoding, `EOFException` propagates. Import uses
+`readPayloadStrict` and rejects bad magic or version. See also §5.5.
 
 ### 5.2 Room schema (metadata)
 
@@ -127,6 +134,14 @@ Key fields: `boards.is_pinned` (INTEGER 0/1, introduced in v2), `folders.color_a
 (folder icon color), `boards.thumbnail_path` (COALESCE on write).
 Pinning does **not** change `updated_at` — see `BoardDao.setBoardPinned`.
 
+### 5.3 App settings (SharedPreferences)
+
+`AppSettingsStoreImpl` stores `scribbleEraseEnabled` and `airSelectDeleteEnabled` (both
+default to true) and the nullable `boardGrid` in `infcanvas_settings`. The settings screen
+opened from Home controls the flags via `SettingsViewModel`. The grid menu saves the column count in `board_grid_columns`.
+`BoardGridSize.fromColumns` maps 2, 3 or 4 to a size. Missing or unknown values let
+`BoardsGridPane` choose by width. Per-board brush settings are described in §5.1.
+
 ### 5.4 Home ordering: `sortedForDisplay` (domain, not SQL)
 
 `List<BoardSummary>.sortedForDisplay(BoardSortOrder)` (`core/domain/model/BoardModels.kt`).
@@ -139,32 +154,31 @@ not touch `updated_at`.
 so reordering it is safe — unlike `[BrushType]` (stable codes, see 5.1). Folders have their own
 `sortedForDisplay()` (no order argument, in `Folder.kt`).
 
-### 5.3 App settings (SharedPreferences)
+### 5.5 Exchange and formula collection
 
-`core/data/.../storage/AppSettingsStoreImpl.kt` (internal) stores the app-global flags
-`scribbleEraseEnabled` and `airSelectDeleteEnabled` in `infcanvas_settings`; the domain
-`AppSettingsStore` is exposed via `createAppSettingsStore(context)` and injected by `AppContainer`
-into `HomeRoute`/`BoardRoute`. This is **separate** from `BoardSettings` (per-board palette + brush
-size, which live in the board file). Editing the toggles happens in the Home settings dialog.
+- `BoardTransfer` handles one `.infcanvas` ZIP archive per board. Container version 1 and
+  board payload version 2 are independent. `BoardArchiveWriter` writes `manifest.json`,
+  `board.bin` and assets under `images/`. `BoardArchiveReader` limits the manifest to
+  64 KiB, payload to 64 MiB and each image to 32 MiB. `BoardImportService` handles
+  strict decoding, title conflicts and asset persistence.
+- `FormulaCollection` sends selected strokes and an optional LaTeX label to `FormulaStore`.
+  `createFormulaStore` uses `noBackupFilesDir/formulas` with one JSON file per sample.
+  Export the collection separately as JSONL. The board archive does not contain it.
+  See the [handwriting roadmap](HANDWRITING_ROADMAP.md) for annotation and evaluation.
 
-## 6. Useful commands
+## 6. Verification and related guides
 
-```bat
-:: module dependency graph
-.\gradlew.bat :app:dependencies --configuration debugCompileClasspath
-:: check module boundaries
+Run from the repository root in PowerShell.
+
+```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-module-boundaries.ps1
-:: dependency analysis (DAGP)
-.\gradlew.bat buildHealth
-:: list files and module size
-git ls-files "core/**/*.kt" "feature/**/*.kt" "app/src/**/*.kt"
+.\scripts\gradle-issues.ps1 buildHealth
 ```
 
-## 7. Documents in `docs/`
+For a full classpath listing use `.\scripts\gradle-issues.ps1 -Task @(':app:dependencies', '--configuration', 'debugCompileClasspath')`
+and read the resulting log in `build/logs/`.
 
-- `.ai/skills/android-module/SKILL.md` — procedures for "add a brush / tool / object type /
-  format change"; it is the checklist for sections 1–4 above.
-- `.ai/docs/TESTING.md` — test stack and run commands.
-
-The former root-level `EXTENDING.md` has been merged into the skill (section 1: new brush,
-section 2: new tool, section 3: new object type).
+- [Extension procedures](../skills/android-module/SKILL.md)
+- [App style](APP_STYLE.md)
+- [Tests and device scenarios](TESTING.md)
+- [Profiling](../skills/android-profiler/SKILL.md)

@@ -10,7 +10,9 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
 ├── AGENTS.md                 ← you are here: rules and pitfalls
 ├── docs/
 │   ├── PROJECT_MAP.md        modules, layers, dependency graph, "where to put what"
-│   └── TESTING.md            what to test with and how
+│   ├── TESTING.md            test suites and commands
+│   ├── APP_STYLE.md          Home and Board visual conventions
+│   └── HANDWRITING_ROADMAP.md  formula collection and recognition experiments
 └── skills/
     ├── android-module/
     │   └── SKILL.md          procedures: new brush / tool / object / format
@@ -18,8 +20,7 @@ All files for agents live in **`.ai/`**, so as not to clutter the root:
         └── SKILL.md          procedures: memory / CPU / FPS / leak / ANR profiling
 ```
 
-Both skills are live in the agent catalog (see "Project-local skills" below), so they can be
-loaded by name instead of by path.
+Use the skill paths below if the runtime does not list the project skills.
 
 **Reading order before making changes:**
 
@@ -31,10 +32,11 @@ loaded by name instead of by path.
 5. For "memory leak / ANR / jank / high CPU / profile before and after" —
    `.ai/skills/android-profiler/SKILL.md` (skill `android-profiler`): ADB/Perfetto
    commands, `dumpsys meminfo`/`gfxinfo`, LeakCanary, heap dumps.
+6. For UI work read [APP_STYLE.md](docs/APP_STYLE.md). For formula experiments see
+   [HANDWRITING_ROADMAP.md](docs/HANDWRITING_ROADMAP.md).
 
-> The root `AGENTS.md` is a **one-line pointer** at items 1–5 (kept short on purpose):
-> DSH loads it automatically and it sends the agent into `.ai/`. Don't duplicate the
-> rules there — edit `.ai/AGENTS.md`.
+Keep the root `AGENTS.md` a short pointer. Edit the rules here.
+
 ## Rules
 
 - **Tool choice is not a judgement call.** "Use `codegraph_explore` first" below and "use `grep`" in
@@ -42,7 +44,7 @@ loaded by name instead of by path.
   callers and blast radius; `grep` (and the `grep` tool) for **literal text** — doc drift, strings,
   config keys. Neither replaces the other, and neither replaces actually reading the file before you
   edit it.
-- **CodeGraph (Priority Search).** The repo is indexed (`.codegraph/`); if the tool
+- **CodeGraph (Priority Search).** If the tool
   `mcp__codegraph__codegraph_explore` is present in the session, use it **first** for locating
   symbols and files, dependency analysis, callers and blast radius, passing
   `projectPath: "C:/Users/sobol/AndroidStudioProjects/InfCanvas"`. If it is absent (an MCP server
@@ -100,11 +102,12 @@ loaded by name instead of by path.
    (except `com.infinitecanvas.designsystem.R`). In `core:data` the implementation details are
    `BoardDao`, `AppDatabase`, `BoardRepositoryImpl`, `AppSettingsStoreImpl` (all `internal`); what is
    exposed outward is the domain `BoardRepository` via `createBoardRepository(...)` and the domain
-   `AppSettingsStore` via `createAppSettingsStore(...)` — and that is what `AppContainer` calls.
+   `AppSettingsStore` via `createAppSettingsStore(...)`. The same pattern applies to
+   `BoardTransfer` and `FormulaStore`. `AppContainer` also supplies `AtomicLongIdGenerator` as `IdGenerator`.
    `ImageAssetStorage`, `BoardFileStorage`, `ThumbnailGenerator` remain public — only `AppContainer` sees them.
 5. The public API of `:core:canvas` is only `InfiniteCanvasView`, `BoardImageCache`,
-   `ImageDecoder`, `computeSelectionWorldBounds`; the rest is `internal`. Feature entry points —
-   `HomeRoute`/`BoardRoute`; ViewModel/controllers/HUD are module details.
+   `ImageDecoder`, `LassoMode`, `computeSelectionWorldBounds`; the rest is `internal`. Feature entry points —
+   `HomeRoute`/`BoardRoute`/`SettingsRoute`; ViewModel/controllers/HUD are module details.
 6. Canvas performance: in the draw phase `InfiniteCanvasView`/`renderer/*` **must not
    allocate** (`Path`, `Rect`, `Offset`, lists) — reuse `CanvasRenderState`.
 7. **Room schema** (`core/data/.../db/AppDatabase.kt`): `version = 2`, **destructive migration** —
@@ -133,29 +136,29 @@ loaded by name instead of by path.
 - **`:core:canvas` androidTest** use `FakeImageStore` from `:core:testing`, not the
   real `ImageAssetStorage` (otherwise the test pulls in `:core:data`).
 - **Unified undo/redo** — history lives in `BoardHistory` owned by `BoardViewModel` (`undoStack`/`redoStack` of
-  `BoardSnapshot(strokes, images, selectedStrokeIds)`), not in the controllers. Controllers call
-  `onBeforeMutation()` (→ `recordHistory`) **before** mutating; `BoardSnapshot` holds `PersistentList`
-  references, so snapshots are cheap. Don't reintroduce per-controller `undoStack`s; `undo()`/`redo()`
-  restore strokes + images + selection together. Image **deletion** is undoable via deferred file
-  cleanup (`BoardImageController.removedFileNames` → `cleanupRemovedFiles` at persist); other image
-  edits (add/move/resize/pin/crop) are not in history.
+  `BoardSnapshot(strokes, images, selectedStrokeIds, selectionContour)`), capped at 40 undo steps.
+  Call `onBeforeMutation()` before an undoable edit. Restore both the selected IDs and contour in
+  `applySnapshot`. Image deletion records a step. Other image edits do not create their own steps.
+  At persistence, `cleanupRemovedFiles` must protect filenames in the current document and both
+  stacks via `BoardHistory.protectedImageFileNames`.
 - **Two different settings mechanisms — don't mix them.** `BoardSettings` (per-board palette + brush
   size) is stored **in the board file** (`BoardDocument.settings`). `AppSettings`
-  (`scribbleEraseEnabled`, `airSelectDeleteEnabled`) is **app-global** and stored in SharedPreferences
-  via the `AppSettingsStore` port. Both `HomeViewModel` and `BoardViewModel` take `AppSettingsStore`
+  (`scribbleEraseEnabled`, `airSelectDeleteEnabled`, `boardGrid`) is **app-global** and stored in SharedPreferences
+  via the `AppSettingsStore` port. `HomeViewModel`, `SettingsViewModel` and `BoardViewModel` take `AppSettingsStore`
   via the constructor; tests use `FakeAppSettingsStore` from `:core:testing`.
-- **Feature flags** — scribble-erase (`BoardStrokeController.scribbleEraseEnabled`, BALLPOINT only:
-  `StrokeCrossing` requires ≥4 steep crossings (angle ≥ 25°) with alternating sign, and the scribble
-  stroke itself is removed together with the crossed strokes) and air select/delete
+- **Feature flags** — For scribble-erase (`BoardStrokeController.scribbleEraseEnabled`, BALLPOINT only),
+  `ScribbleGesture` detects a zigzag with at least four passes. `StrokeCrossing` selects targets by
+  mask coverage, without requiring literal intersections. With targets, the gesture and targets
+  disappear in one history step. Without targets, the stroke remains. Both scribble-erase and air select/delete
   (`StylusButtonManager`, only while the S-Pen button is held) are gated by `AppSettings`. Toggle them
-  in the Home settings dialog, not by hardcoding.
+  on the settings screen, not by hardcoding.
 - **Eraser sizing** — `eraserScreenRadiusPx` (`core/canvas/.../gestures/CanvasGestures.kt`):
   radius = `baseSize × 2` (min 8px), consumed by the eraser hit-test and the hover cursor.
   **Highlighter sizing** — `BrushDefaults` (`core/domain/.../model/BrushDefaults.kt`, no Android
   dependencies): `HIGHLIGHTER_WIDTH_MULTIPLIER = 6.0` and `HIGHLIGHTER_CHISEL_ANGLE_DEG = 60°`
-  (horizontal strokes come out wider than vertical). Width goes through `Brush.calculateWidth`, which
-  the renderer, `Quadtree` hit-test and `ThumbnailGenerator` all call; `Stroke.bounds` has its own
-  copy of the multipliers and must be kept in sync, or the AABB lies.
+  (horizontal strokes come out wider than vertical). Check `Brush.calculateWidth`,
+  `StrokeGeometryBuilder.kt` and `ThumbnailStrokeRenderer.kt` together. `Quadtree` estimates hit-test
+  half-width separately and `Stroke.create` computes bounds padding with its own multipliers.
 - **Fixtures** — only `:core:testing`; don't duplicate `BrushFixtures`/`StrokeRealFixtures`
   between `test` and `androidTest`.
 - **Long press in the sidebar** — `FolderSidebarItem` does NOT use `NavigationDrawerItem`:

@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -63,15 +65,35 @@ class HomeScreenTest {
         createdAt = 0L,
     )
 
-    private fun setHomeScreen(vm: HomeViewModel, onOpenBoard: (Long) -> Unit = {}) {
+    private fun setHomeScreen(vm: HomeViewModel, onOpenSettings: () -> Unit = {}, onOpenBoard: (Long) -> Unit = {}) {
         composeRule.setContent {
             InfCanvasTheme {
-                HomeScreen(viewModel = vm, onOpenBoard = onOpenBoard)
+                HomeScreen(viewModel = vm, onOpenSettings = onOpenSettings, onOpenBoard = onOpenBoard)
             }
         }
         // StateFlow-цепочка (combine + stateIn) эмитит асинхронно на Main.
         // waitForIdle дожидается, пока Compose применит финальное состояние.
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun previewTransitionUsesBoardIdEvenForIdenticalTitles() {
+        val repo = FakeBoardRepository().apply {
+            allBoardsFlow.value = listOf(board(11, "Same"), board(22, "Same"))
+        }
+        composeRule.setContent {
+            InfCanvasTheme {
+                HomeRoute(
+                    repo, FakeAppSettingsStore(), FakeBoardTransfer(),
+                    onOpenSettings = {}, onOpenBoard = {},
+                    previewModifier = { Modifier.testTag("preview-$it") }
+                )
+            }
+        }
+        val first = composeRule.onNodeWithTag("preview-11", useUnmergedTree = true).fetchSemanticsNode()
+        val second = composeRule.onNodeWithTag("preview-22", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(first.boundsInRoot != second.boundsInRoot)
+        assertEquals(1.6f, first.boundsInRoot.width / first.boundsInRoot.height, 0.02f)
     }
 
     @Test
@@ -295,12 +317,13 @@ class HomeScreenTest {
 
     @Test
     fun sidebarOpensSettingsAndFolderCreation() {
-        setHomeScreen(HomeViewModel(FakeBoardRepository(), FakeAppSettingsStore(), FakeBoardTransfer()))
+        var requests = 0
+        val vm = HomeViewModel(FakeBoardRepository(), FakeAppSettingsStore(), FakeBoardTransfer())
+        setHomeScreen(vm, onOpenSettings = { requests++ })
         openFolders()
         composeRule.onNodeWithText(context.getString(R.string.library_brand)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.action_settings)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.settings_scribble_erase)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+        composeRule.runOnIdle { assertEquals(1, requests) }
         composeRule.onNodeWithContentDescription(context.getString(R.string.action_create_folder)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.dialog_new_folder_title)).assertIsDisplayed()
     }

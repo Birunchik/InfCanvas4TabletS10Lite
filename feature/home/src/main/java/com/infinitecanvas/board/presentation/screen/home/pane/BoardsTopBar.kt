@@ -42,7 +42,11 @@ internal fun BoardsTopBar(
     var searching by rememberSaveable { mutableStateOf(false) }
     val query = search.text
     BoxWithConstraints(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        // Редактор скрывает системные панели до конца перехода. Сохраняем место для них.
+        Modifier.fillMaxWidth().windowInsetsPadding(
+            WindowInsets.safeDrawing.union(WindowInsets.systemBarsIgnoringVisibility)
+                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        )
     ) {
         val wide = maxWidth >= 640.dp
         val searchWidth = (maxWidth * 0.32f).coerceAtMost(360.dp)

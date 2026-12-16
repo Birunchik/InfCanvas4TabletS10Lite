@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.feature.home.R
-import com.infinitecanvas.board.domain.model.AppSettings
 import com.infinitecanvas.board.domain.model.BoardGridSize
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.sortedForDisplay
@@ -140,20 +139,12 @@ internal class HomeViewModel(
         initialValue = HomeUiState()
     )
 
-    // Глобальные настройки приложения (переключаемые фичи).
-    val settings: StateFlow<AppSettings> = settingsStore.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+    val boardGrid: StateFlow<BoardGridSize?> = settingsStore.settings
+        .map { it.boardGrid }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun selectBoardGrid(grid: BoardGridSize) {
         viewModelScope.launch(errorHandler) { settingsStore.setBoardGrid(grid) }
-    }
-
-    fun setScribbleEraseEnabled(enabled: Boolean) {
-        viewModelScope.launch(errorHandler) { settingsStore.setScribbleEraseEnabled(enabled) }
-    }
-
-    fun setAirSelectDeleteEnabled(enabled: Boolean) {
-        viewModelScope.launch(errorHandler) { settingsStore.setAirSelectDeleteEnabled(enabled) }
     }
 
     fun selectFilter(filter: FolderFilter) {

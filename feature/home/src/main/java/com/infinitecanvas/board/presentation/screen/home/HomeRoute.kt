@@ -1,10 +1,17 @@
 package com.infinitecanvas.board.presentation.screen.home
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.infinitecanvas.board.domain.port.AppSettingsStore
 import com.infinitecanvas.board.domain.port.BoardTransfer
 import com.infinitecanvas.board.domain.repository.BoardRepository
+
+internal val LocalPreviewModifier = staticCompositionLocalOf<@Composable (Long) -> Modifier> {
+    { Modifier }
+}
 
 /**
  * Публичный вход в экран списка досок.
@@ -16,13 +23,18 @@ fun HomeRoute(
     repository: BoardRepository,
     settingsStore: AppSettingsStore,
     boardTransfer: BoardTransfer,
-    onOpenBoard: (Long) -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenBoard: (Long) -> Unit,
+    previewModifier: @Composable (Long) -> Modifier = { Modifier }
 ) {
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModelFactory(repository, settingsStore, boardTransfer)
     )
-    HomeScreen(
-        viewModel = viewModel,
-        onOpenBoard = onOpenBoard
-    )
+    CompositionLocalProvider(LocalPreviewModifier provides previewModifier) {
+        HomeScreen(
+            viewModel = viewModel,
+            onOpenSettings = onOpenSettings,
+            onOpenBoard = onOpenBoard
+        )
+    }
 }

@@ -29,9 +29,6 @@
     <string name="action_board_grid">Сетка досок</string>
     <string name="boards_in_row">%1$d доски в ряд</string>
     <string name="action_settings">Настройки</string>
-    <string name="settings_title">Настройки</string>
-    <string name="settings_scribble_erase">Удаление штриха перечёркиванием ручкой</string>
-    <string name="settings_air_select_delete">Воздушное выделение и удаление (кнопка пера)</string>
     <string name="action_select_multiple">Выбрать несколько</string>
     <string name="action_clear_selection">Снять выделение</string>
     <string name="selection_more">Ещё действия</string>

@@ -21,6 +21,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.BoardSummary
+import com.infinitecanvas.board.presentation.screen.home.LocalPreviewModifier
 import java.io.File
 
 /**
@@ -41,6 +42,7 @@ internal fun BoardThumbnail(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1.6f)
+            .then(LocalPreviewModifier.current(board.id))
             .background(previewBackground),
         contentAlignment = Alignment.Center
     ) {

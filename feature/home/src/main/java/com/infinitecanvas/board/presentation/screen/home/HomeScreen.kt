@@ -39,12 +39,12 @@ import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.presentation.screen.home.dialog.CreateFolderDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.DeleteConfirmationDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.MoveToFolderDialog
-import com.infinitecanvas.board.presentation.screen.home.dialog.SettingsDialog
 import com.infinitecanvas.board.presentation.screen.home.dialog.TextInputDialog
 import com.infinitecanvas.board.presentation.screen.home.pane.BoardActions
 import com.infinitecanvas.board.presentation.screen.home.pane.BoardsGridPane
 import com.infinitecanvas.board.presentation.screen.home.pane.SelectionBar
 import com.infinitecanvas.board.presentation.screen.home.sidebar.FolderSidebarContent
+import com.infinitecanvas.board.presentation.theme.ui.LibraryTheme
 import com.infinitecanvas.feature.home.R
 import java.io.File
 import java.util.UUID
@@ -56,20 +56,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun HomeScreen(
     viewModel: HomeViewModel,
+    onOpenSettings: () -> Unit = {},
     onOpenBoard: (Long) -> Unit
 ) {
-    LibraryTheme { LibraryContent(viewModel, onOpenBoard) }
+    LibraryTheme { LibraryContent(viewModel, onOpenSettings, onOpenBoard) }
 }
 
 @Composable
-private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit) {
+private fun LibraryContent(
+    viewModel: HomeViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenBoard: (Long) -> Unit
+) {
     val state by viewModel.uiState.collectAsState()
     val search = rememberTextFieldState(viewModel.searchQuery)
     LaunchedEffect(viewModel, search) {
         snapshotFlow { search.text.toString() }.collect(viewModel::updateSearchQuery)
     }
     val transferring by viewModel.transferInProgress.collectAsState()
-    val settings by viewModel.settings.collectAsState()
+    val boardGrid by viewModel.boardGrid.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -99,7 +104,7 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
     LaunchedEffect(viewModel) {
         viewModel.exportReports.collect { report ->
             snackbarHostState.showSnackbar(
-                context.getString(R.string.export_boards_result, report.saved, report.total)
+                context.getStringRes(R.string.export_boards_result, report.saved, report.total)
             )
         }
     }
@@ -123,7 +128,6 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
     }
 
     var dialogState by remember { mutableStateOf<HomeDialogState>(HomeDialogState.None) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
 
     // Доска, для которой открыт системный диалог «Сохранить как». Хранится между
     // вызовом launch() и колбэком результата: колбэк сам по себе не знает, какую
@@ -216,7 +220,7 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
                             onSelectFilter = viewModel::selectFilter,
                             onToggleFolderSelection = viewModel::toggleFolderSelection,
                             onClearSelection = viewModel::clearSelection,
-                            onRequestSettings = { showSettingsDialog = true },
+                            onRequestSettings = onOpenSettings,
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
                             onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
@@ -233,7 +237,7 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
                     search = search,
                     onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    boardGrid = settings.boardGrid,
+                    boardGrid = boardGrid,
                     onSelectGrid = viewModel::selectBoardGrid,
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
@@ -267,7 +271,7 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
                             },
                             onToggleFolderSelection = viewModel::toggleFolderSelection,
                             onClearSelection = viewModel::clearSelection,
-                            onRequestSettings = { showSettingsDialog = true },
+                            onRequestSettings = onOpenSettings,
                             onRequestCreateFolder = { dialogState = HomeDialogState.CreateFolder },
                             onRequestDeleteSelectedFolders = { dialogState = HomeDialogState.DeleteSelectedFolders },
                             onRequestRenameFolder = { dialogState = HomeDialogState.RenameFolder(it) },
@@ -284,7 +288,7 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
                     search = search,
                     onRequestImport = onRequestImport,
                     onSelectSortOrder = viewModel::selectSortOrder,
-                    boardGrid = settings.boardGrid,
+                    boardGrid = boardGrid,
                     onSelectGrid = viewModel::selectBoardGrid,
                     onCreateBoard = { dialogState = HomeDialogState.CreateBoard },
                     onOpenBoard = onOpenBoard,
@@ -309,17 +313,6 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
                 )
             }
         }
-    }
-
-
-    if (showSettingsDialog) {
-        SettingsDialog(
-            scribbleEraseEnabled = settings.scribbleEraseEnabled,
-            airSelectDeleteEnabled = settings.airSelectDeleteEnabled,
-            onScribbleEraseChange = viewModel::setScribbleEraseEnabled,
-            onAirSelectDeleteChange = viewModel::setAirSelectDeleteEnabled,
-            onDismiss = { showSettingsDialog = false }
-        )
     }
 
     when (val dialog = dialogState) {
@@ -440,7 +433,8 @@ private fun LibraryContent(viewModel: HomeViewModel, onOpenBoard: (Long) -> Unit
  * это @Composable-функция, её нельзя вызывать из suspend-контекста.
  */
 @SuppressLint("LocalContextGetResourceValueCall")
-private fun Context.getStringRes(@StringRes resId: Int): String = getString(resId)
+private fun Context.getStringRes(@StringRes resId: Int, vararg formatArgs: Any): String =
+    getString(resId, *formatArgs)
 
 /** MIME-тип контейнера доски (совпадает с расширением .infcanvas). */
 internal const val INF_CANVAS_MIME = "application/x-infcanvas"

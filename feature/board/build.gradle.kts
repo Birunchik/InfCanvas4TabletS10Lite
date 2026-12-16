@@ -22,6 +22,7 @@ kover {
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:canvas"))
+    implementation(project(":core:designsystem"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.runtime)

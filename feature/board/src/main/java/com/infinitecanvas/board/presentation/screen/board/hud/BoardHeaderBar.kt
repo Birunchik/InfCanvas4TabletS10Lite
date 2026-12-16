@@ -12,7 +12,9 @@ import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,10 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.infinitecanvas.feature.board.R
 import java.io.File
 
-/**
- * Верхняя панель доски: название доски по центру, слева — возврат к папкам (домой),
- * справа — кнопки вставки изображений (галерея/камера).
- */
+
 @Composable
 internal fun BoardHeaderBar(
     title: String,
@@ -36,11 +35,7 @@ internal fun BoardHeaderBar(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp
-    ) {
+    BoardPanelSurface(BoardPanel.Header, modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -51,9 +46,11 @@ internal fun BoardHeaderBar(
             IconButton(
                 onClick = onNavigateBack,
                 modifier = Modifier.size(48.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
             ) {
                 Icon(
                     imageVector = Icons.Filled.Home,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     contentDescription = stringResource(R.string.action_back_to_boards)
                 )
             }
@@ -61,6 +58,7 @@ internal fun BoardHeaderBar(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -71,6 +69,9 @@ internal fun BoardHeaderBar(
             }
 
             ImageInsertButtons(
+                modifier = Modifier.background(
+                    MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)
+                ),
                 createTempCameraFile = createTempCameraFile,
                 onImageUriReady = onImageUriReady
             )

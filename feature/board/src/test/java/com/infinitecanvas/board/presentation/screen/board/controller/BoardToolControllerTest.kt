@@ -69,6 +69,7 @@ class BoardToolControllerTest {
         assertEquals(listOf(0xFF000001.toInt(), 0xFF000002.toInt()), c.presetColors.value)
         assertEquals(16f, c.activeBrush.value.baseSize)
         assertEquals(0, c.selectedPresetIndex.value)
+        assertEquals(settings.palette.first(), c.activeBrush.value.colorArgb)
     }
 
     @Test

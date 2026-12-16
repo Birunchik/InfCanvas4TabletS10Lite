@@ -74,8 +74,8 @@ internal class BoardToolController(
     // на базовый (0) — id/индексы из прежней доски невалидны.
     fun setInitialSettings(settings: BoardSettings) {
         _presetColors.value = settings.palette.ifEmpty { BoardSettings.DEFAULT_PALETTE }.toList()
-        _activeBrush.update { it.copy(baseSize = settings.brushSize) }
-        _selectedPresetIndex.value = if (_presetColors.value.isNotEmpty()) 0 else null
+        _activeBrush.update { it.copy(colorArgb = _presetColors.value.first(), baseSize = settings.brushSize) }
+        _selectedPresetIndex.value = 0
     }
 
     /** Текущие настройки для сохранения вместе с доской. */

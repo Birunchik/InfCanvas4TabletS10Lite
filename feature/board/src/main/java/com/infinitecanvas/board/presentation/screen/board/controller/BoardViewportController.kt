@@ -2,11 +2,11 @@ package com.infinitecanvas.board.presentation.screen.board.controller
 
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
-import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 
 // Верхняя граница зума — общая для жеста и любых программных изменений масштаба.
@@ -32,7 +32,7 @@ internal class BoardViewportController(
     private val onViewportChanged: () -> Unit,
     // Границы всего содержимого доски в world-координатах. Pinned-картинки сюда
     // не входят: их bounds заданы в экранных px и от масштаба не зависят.
-    // Провайдер вызывается на каждой трансформации, поэтому обязан быть дешёвым —
+    // Провайдер вызывается при отдалении, поэтому обязан быть дешёвым —
     // объединение штрихов кэширует BoardStrokeController.
     private val contentBounds: () -> WorldBounds? = { null }
 ) {
@@ -86,21 +86,19 @@ internal class BoardViewportController(
         centroidX: Float,
         centroidY: Float
     ) {
-        _viewportState.update { state ->
-            // Lock отключает только масштаб: pan применяется всегда, иначе при заблокированном
-            // зуме доску нельзя было бы двигать.
-            val effectiveZoom = if (_isZoomLocked.value) 1.0 else zoom.toDouble()
-            // Нижняя граница динамическая (см. minScaleForContent), верхняя — 400 %.
-            val minScale = minScaleForContent()
-            val rawScale = state.scale * effectiveZoom
-            // Сохранённый до апдейта или «уменьшенный» при добавлении штрихов вид может
-            // оказаться ниже нового минимума. Принудительно подтягивать его нельзя —
-            // вид дёргался бы при обычном пане. Просто не даём отдаляться ещё сильнее,
-            // а как только пользователь приблизится выше минимума, работает обычный кламп.
-            val newScale = if (state.scale < minScale) {
-                max(rawScale, state.scale).coerceAtMost(MAX_SCALE)
+        val previous = _viewportState.getAndUpdate { state ->
+            val factor = if (_isZoomLocked.value) 1.0 else zoom.toDouble()
+            // Only zooming out needs the content extent. A saved scale below
+            // the current minimum must not jump up on the next gesture.
+            val rawScale = state.scale * factor
+            val newScale = if (factor < 1.0) {
+                rawScale.coerceAtLeast(min(state.scale, minScaleForContent()))
             } else {
-                rawScale.coerceIn(minScale, MAX_SCALE)
+                rawScale.coerceAtMost(MAX_SCALE)
+            }
+            if (newScale == state.scale) {
+                if (panX == 0f && panY == 0f) return@getAndUpdate state
+                return@getAndUpdate state.copy(offsetX = state.offsetX + panX, offsetY = state.offsetY + panY)
             }
             // Делим на state.scale, а не берём zoom: на границах клампа фактический масштаб
             // меньше жеста, и offset должен следовать за фактическим, иначе картинка «поплывёт».
@@ -115,7 +113,7 @@ internal class BoardViewportController(
                 scale = newScale
             )
         }
-        onViewportChanged()
+        if (_viewportState.value !== previous) onViewportChanged()
     }
 
     /**

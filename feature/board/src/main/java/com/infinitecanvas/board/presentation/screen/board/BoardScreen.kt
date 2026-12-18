@@ -74,6 +74,7 @@ internal fun BoardScreen(
 
     BackHandler(onBack = handleExit)
 
+    traceBoardComposition("IC_uiScreen")
     val activeTool by viewModel.activeTool.collectAsState()
     val lassoMode by viewModel.lassoMode.collectAsState()
     val addToSelection by viewModel.addToSelection.collectAsState()
@@ -86,7 +87,8 @@ internal fun BoardScreen(
     val selectedStrokeIds by viewModel.selectedStrokeIds.collectAsState()
     val hasClipboardContent by viewModel.hasClipboardContent.collectAsState()
     val isSelectedImagePinned by viewModel.isSelectedImagePinned.collectAsState()
-    val zoomScale by viewModel.zoomScale.collectAsState()
+    // Pass the state through without subscribing the whole screen to camera motion.
+    val viewport = viewModel.viewportState.collectAsState()
     val hasSelectedImage by viewModel.hasSelectedImage.collectAsState()
     val cropMode by viewModel.cropMode.collectAsState()
     val boardTitle by viewModel.boardTitle.collectAsState()
@@ -94,6 +96,7 @@ internal fun BoardScreen(
     FormulaDialog(formulas)
     Box(modifier = Modifier.fillMaxSize()) {
         CanvasLayer(
+            viewport = viewport,
             boardId = boardId,
             viewModel = viewModel,
             imageStore = imageStore,
@@ -159,7 +162,7 @@ internal fun BoardScreen(
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(16.dp),
-                    zoom = zoomScale,
+                    viewport = viewport,
                     isZoomLocked = isZoomLocked,
                     selectedCount = selectedStrokeIds.size,
                     hasClipboardContent = hasClipboardContent,
@@ -191,4 +194,13 @@ private fun Context.findActivity(): Activity? {
         current = current.baseContext
     }
     return null
+}
+
+// Keep this in the caller's restart scope. Record only successful compositions.
+@Composable
+@androidx.compose.runtime.NonRestartableComposable
+internal fun traceBoardComposition(name: String) {
+    if (android.os.Trace.isEnabled()) {
+        androidx.compose.runtime.SideEffect { android.os.Trace.setCounter(name, System.nanoTime()) }
+    }
 }

@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.board.hud
 
+import com.infinitecanvas.board.presentation.screen.board.traceBoardComposition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -27,6 +28,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import com.infinitecanvas.board.domain.model.ViewportState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -38,7 +44,7 @@ import kotlin.math.roundToInt
 // Состав кнопок зависит от выделения и crop-режима. Кнопка «снять выделение» (крестик)
 // удалена по требованию 3.2 — выделение снимается касанием пустого места на холсте.
 internal fun BoardBottomHud(
-    zoom: Double,
+    viewport: State<ViewportState>,
     isZoomLocked: Boolean,
     selectedCount: Int,
     hasSelectedImage: Boolean,
@@ -57,6 +63,7 @@ internal fun BoardBottomHud(
     onCancelCrop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    traceBoardComposition("IC_uiHud")
     BoardPanelSurface(BoardPanel.Floating, modifier) {
         FlowRow(
             modifier = Modifier.padding(4.dp),
@@ -172,10 +179,6 @@ internal fun BoardBottomHud(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // zoom — множитель (1.0 = 100 %), а не проценты; roundToInt убирает 99 %
-                // из-за погрешности Double при пересчёте масштаба.
-                val zoomPercent = (zoom * 100).roundToInt()
-
                 IconToggleButton(
                     checked = isZoomLocked,
                     onCheckedChange = { onToggleZoomLock() },
@@ -196,6 +199,10 @@ internal fun BoardBottomHud(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 48.dp)
                 ) {
+                    val zoomPercent by remember(viewport) {
+                        derivedStateOf { (viewport.value.scale * 100).roundToInt() }
+                    }
+                    traceBoardComposition("IC_uiPercent")
                     Text(
                         text = "$zoomPercent%",
                         style = MaterialTheme.typography.titleSmall,

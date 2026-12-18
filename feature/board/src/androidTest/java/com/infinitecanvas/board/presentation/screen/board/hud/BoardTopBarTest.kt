@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.board.hud
 
+import com.infinitecanvas.board.domain.model.ViewportState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,7 @@ class BoardTopBarTest {
 
     @Test
     fun darkCompactPanels_keepMediaAndZoomAccessibleWithLargeText() {
+        val viewport = mutableStateOf(ViewportState(scale = 1.25))
         val title = "Заметки ".repeat(20)
         composeRule.setContent {
             val density = Density(LocalDensity.current.density, fontScale = 1.6f)
@@ -84,7 +86,7 @@ class BoardTopBarTest {
                             onImageUriReady = {}, onNavigateBack = {}
                         )
                         BoardBottomHud(
-                            zoom = 1.25, isZoomLocked = true, selectedCount = 0,
+                            viewport = viewport, isZoomLocked = true, selectedCount = 0,
                             hasSelectedImage = true, hasClipboardContent = true,
                             isSelectedImagePinned = true, cropMode = false,
                             onTogglePinSelectedImage = {}, onToggleZoomLock = {}, onResetZoom = {},
@@ -103,6 +105,10 @@ class BoardTopBarTest {
         action(R.string.action_paste_clipboard)
         action(R.string.zoom_locked).assertIsOn()
         composeRule.onNodeWithText("125%").assertIsDisplayed()
+        composeRule.runOnIdle { viewport.value = ViewportState(120.0, 60.0, 1.254) }
+        composeRule.onNodeWithText("125%").assertIsDisplayed()
+        composeRule.runOnIdle { viewport.value = ViewportState(scale = 1.256) }
+        composeRule.onNodeWithText("126%").assertIsDisplayed()
     }
 
     @Test

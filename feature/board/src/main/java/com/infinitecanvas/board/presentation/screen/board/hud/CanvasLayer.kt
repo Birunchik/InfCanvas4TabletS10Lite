@@ -1,8 +1,11 @@
 package com.infinitecanvas.board.presentation.screen.board.hud
 
+import com.infinitecanvas.board.presentation.screen.board.traceBoardComposition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import com.infinitecanvas.board.domain.model.ViewportState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,12 +31,13 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun CanvasLayer(
+    viewport: State<ViewportState>,
     boardId: Long,
     viewModel: BoardViewModel,
     imageStore: ImageStore,
     isZoomLocked: Boolean
 ) {
-    val viewportState by viewModel.viewportState.collectAsState()
+    traceBoardComposition("IC_uiCanvas")
     val images by viewModel.images.collectAsState()
     val selectedImageId by viewModel.selectedImageId.collectAsState()
     val activeTool by viewModel.activeTool.collectAsState()
@@ -71,51 +75,53 @@ internal fun CanvasLayer(
     }
 
     var preview by remember(boardId) { mutableStateOf<ScribbleGesture?>(null) }
-    InfiniteCanvasView(
-        boardId = boardId,
-        isZoomLocked = isZoomLocked,
-        viewportState = viewportState,
-        images = images,
-        selectedImageId = selectedImageId,
-        imageCache = imageCache,
-        imageLoadTick = imageLoadTick,
-        activeTool = activeTool,
-        lassoMode = lassoMode,
-        onScreenshot = {
-            if (it == null) Toast.makeText(context, R.string.screenshot_error, Toast.LENGTH_SHORT).show()
-            else scope.launch { shareScreenshot(context, it) }
-        },
-        activeBrush = activeBrush,
-        selectedStrokeIds = selectedStrokeIds,
-        selectionBounds = selectionBounds,
-        selectionContour = selectionContour,
-        quadtree = quadtree,
-        contentTick = contentTick,
-        allStrokes = strokes,
-        cropMode = cropMode,
-        cropImageId = cropImageId,
-        cropInnerRect = cropInnerRect,
-        airSelectDeleteEnabled = airSelectDeleteEnabled,
-        // Палец не рисует: одиночный touch уходит в pan/zoom (если не попал в картинку),
-        // иначе ладонь оставляла бы штрихи при работе пером.
-        allowFingerDrawing = false,
-        onCanvasViewportSizeChanged = viewModel::updateCanvasViewportSize,
-        nextStrokeId = viewModel::nextStrokeId,
-        onStrokeCommitted = { stroke ->
-            val gesture = viewModel.onStrokeCommitted(stroke)
-            if (BuildConfig.DEBUG) preview = gesture
-        },
-        onEraseStrokes = viewModel::eraseStrokesByIds,
-        onStrokesSelected = viewModel::selectStrokes,
-        onLassoSelectionCommitted = viewModel::commitLassoSelection,
-        onMoveSelectedStrokes = viewModel::moveSelectedStrokes,
-        onImageSelected = viewModel::selectImage,
-        onUpdateImageBounds = viewModel::updateImageBounds,
-        onCropRectChanged = viewModel::updateCropRect,
-        onEraseSessionBegin = viewModel::beginEraseSession,
-        onEraseSessionEnd = viewModel::endEraseSession,
-        onTransform = viewModel::onTransform
-    )
+    WithViewport(viewport) { viewportState ->
+        InfiniteCanvasView(
+            boardId = boardId,
+            isZoomLocked = isZoomLocked,
+            viewportState = viewportState,
+            images = images,
+            selectedImageId = selectedImageId,
+            imageCache = imageCache,
+            imageLoadTick = imageLoadTick,
+            activeTool = activeTool,
+            lassoMode = lassoMode,
+            onScreenshot = {
+                if (it == null) Toast.makeText(context, R.string.screenshot_error, Toast.LENGTH_SHORT).show()
+                else scope.launch { shareScreenshot(context, it) }
+            },
+            activeBrush = activeBrush,
+            selectedStrokeIds = selectedStrokeIds,
+            selectionBounds = selectionBounds,
+            selectionContour = selectionContour,
+            quadtree = quadtree,
+            contentTick = contentTick,
+            allStrokes = strokes,
+            cropMode = cropMode,
+            cropImageId = cropImageId,
+            cropInnerRect = cropInnerRect,
+            airSelectDeleteEnabled = airSelectDeleteEnabled,
+            // Палец не рисует: одиночный touch уходит в pan/zoom (если не попал в картинку),
+            // иначе ладонь оставляла бы штрихи при работе пером.
+            allowFingerDrawing = false,
+            onCanvasViewportSizeChanged = viewModel::updateCanvasViewportSize,
+            nextStrokeId = viewModel::nextStrokeId,
+            onStrokeCommitted = { stroke ->
+                val gesture = viewModel.onStrokeCommitted(stroke)
+                if (BuildConfig.DEBUG) preview = gesture
+            },
+            onEraseStrokes = viewModel::eraseStrokesByIds,
+            onStrokesSelected = viewModel::selectStrokes,
+            onLassoSelectionCommitted = viewModel::commitLassoSelection,
+            onMoveSelectedStrokes = viewModel::moveSelectedStrokes,
+            onImageSelected = viewModel::selectImage,
+            onUpdateImageBounds = viewModel::updateImageBounds,
+            onCropRectChanged = viewModel::updateCropRect,
+            onEraseSessionBegin = viewModel::beginEraseSession,
+            onEraseSessionEnd = viewModel::endEraseSession,
+            onTransform = viewModel::onTransform
+        )
+    }
 
     // В отладочной сборке кратко показываем ту же маску, по которой выбирались штрихи.
     if (BuildConfig.DEBUG) preview?.let { mask ->
@@ -123,6 +129,7 @@ internal fun CanvasLayer(
             delay(650)
             preview = null
         }
+        val viewportState = viewport.value
         val outline = remember(mask, viewportState) {
             val path = Path()
             with(viewportState) {
@@ -138,4 +145,14 @@ internal fun CanvasLayer(
         }
         Canvas(Modifier.fillMaxSize()) { drawPath(outline, Color(0x40EF3333)) }
     }
+}
+
+// Keep camera updates out of the scope that installs the board subscriptions.
+@Composable
+private fun WithViewport(
+    viewport: State<ViewportState>,
+    content: @Composable (ViewportState) -> Unit
+) {
+    traceBoardComposition("IC_uiViewport")
+    content(viewport.value)
 }

@@ -5,6 +5,7 @@ import com.infinitecanvas.board.presentation.canvas.LassoMode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.infinitecanvas.board.domain.model.AppSettings
+import com.infinitecanvas.board.domain.model.BoardImage
 import com.infinitecanvas.board.domain.model.BrushType
 import com.infinitecanvas.board.domain.model.CropRect
 import com.infinitecanvas.board.domain.model.Stroke
@@ -123,12 +124,6 @@ internal class BoardViewModel(
     val viewportState = viewportController.viewportState
     val isZoomLocked = viewportController.isZoomLocked
 
-    // Только масштаб — для BoardScreen (перерисовка только при zoom, не при pan).
-    val zoomScale: StateFlow<Double> = viewportState
-        .map { it.scale }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0)
-
     val strokes = strokeController.strokes
     val selectedStrokeIds = strokeController.selectedStrokeIds
     val selectionContour = strokeController.selectionContour
@@ -244,27 +239,31 @@ internal class BoardViewModel(
         imageController.cleanupRemovedFiles(boardId, history.protectedImageFileNames(imagesSnapshot))
     }
 
-    // Границы всего содержимого доски в world-координатах — вход для динамического
-    // минимума зума. Штрихи приходят из кэшированного объединения контроллера,
-    // картинки добавляем здесь: их обычно немного. Pinned-картинки пропускаем —
-    // их bounds хранятся в экранных px и от масштаба холста не зависят.
+    // Image edits, undo and board loads replace the list. Stroke bounds are
+    // immutable and already cached by the stroke controller.
+    private var boundsImages: List<BoardImage>? = null
+    private var boundsInk: WorldBounds? = null
+    private var cachedContentBounds: WorldBounds? = null
+
     private fun contentWorldBounds(): WorldBounds? {
-        var minX = Double.POSITIVE_INFINITY
-        var minY = Double.POSITIVE_INFINITY
-        var maxX = Double.NEGATIVE_INFINITY
-        var maxY = Double.NEGATIVE_INFINITY
-        var found = false
-
-        val strokesBounds = strokeController.allStrokesBounds()
-        if (strokesBounds != null) {
-            minX = strokesBounds.minX
-            minY = strokesBounds.minY
-            maxX = strokesBounds.maxX
-            maxY = strokesBounds.maxY
-            found = true
+        val images = imageController.images.value
+        val ink = strokeController.allStrokesBounds()
+        if (images !== boundsImages || ink != boundsInk) {
+            cachedContentBounds = if (images.isEmpty()) ink else combinedBounds(ink, images)
+            boundsImages = images
+            boundsInk = ink
         }
+        return cachedContentBounds
+    }
 
-        for (image in imageController.images.value) {
+    private fun combinedBounds(ink: WorldBounds?, images: List<BoardImage>): WorldBounds? {
+        var minX = ink?.minX ?: Double.POSITIVE_INFINITY
+        var minY = ink?.minY ?: Double.POSITIVE_INFINITY
+        var maxX = ink?.maxX ?: Double.NEGATIVE_INFINITY
+        var maxY = ink?.maxY ?: Double.NEGATIVE_INFINITY
+        var found = ink != null
+
+        for (image in images) {
             if (image.isPinned) continue
             val b = image.bounds
             if (b.minX < minX) minX = b.minX

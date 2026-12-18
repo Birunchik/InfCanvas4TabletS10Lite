@@ -359,6 +359,30 @@ class BoardViewModelTest {
     }
 
     @Test
+    fun zoomLimitsFollowResizedImageAndHistory() = runTest(mainDispatcherRule.testDispatcher) {
+        val image = BoardImage(2L, "wide.png", WorldBounds(0.0, 0.0, 5000.0, 4000.0))
+        repository.boardToLoad = emptyDocument().copy(images = listOf(image))
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        fun zoomOut() {
+            vm.fitViewport()
+            vm.onTransform(0f, 0f, .01f, 0f, 0f)
+        }
+        zoomOut()
+        assertEquals(.18, vm.viewportState.value.scale, 1e-9)
+        vm.updateImageBounds(image.id, WorldBounds(0.0, 0.0, 5000.0, 8000.0))
+        zoomOut()
+        assertEquals(.09, vm.viewportState.value.scale, 1e-9)
+        vm.selectImage(image.id)
+        vm.deleteSelectedImage()
+        zoomOut()
+        assertEquals(.15, vm.viewportState.value.scale, 1e-9)
+        vm.undo()
+        zoomOut()
+        assertEquals(.09, vm.viewportState.value.scale, 1e-9)
+    }
+
+    @Test
     fun zoomOut_accountsForHeaderAndToolbarHeight() = runTest(mainDispatcherRule.testDispatcher) {
         val image = BoardImage(
             id = 2L,

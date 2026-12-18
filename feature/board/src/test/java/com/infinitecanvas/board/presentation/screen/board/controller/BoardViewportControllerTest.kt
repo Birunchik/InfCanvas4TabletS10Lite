@@ -200,6 +200,36 @@ class BoardViewportControllerTest {
         assertEquals(1.0, c.viewportState.value.scale, EPS)
     }
 
+    @Test
+    fun onlyZoomingOutNeedsContentBounds() {
+        var queries = 0
+        val c = BoardViewportController({}, { queries++; null })
+        c.onTransform(10f, -5f, 1f, 500f, 400f)
+        assertEquals(ViewportState(10.0, -5.0, 1.0), c.viewportState.value)
+        c.onTransform(0f, 0f, 2f, 500f, 400f)
+        c.toggleZoomLock()
+        c.onTransform(7f, 3f, .5f, 500f, 400f)
+        assertEquals(ViewportState(-473.0, -407.0, 2.0), c.viewportState.value)
+        assertEquals(0, queries)
+        c.toggleZoomLock()
+        c.onTransform(0f, 0f, .5f, 500f, 400f)
+        assertEquals(1, queries)
+    }
+
+    @Test
+    fun clampedOrLockedPinchWithoutPanDoesNotRequestSave() {
+        var changes = 0
+        val c = BoardViewportController({ changes++ })
+        c.setViewport(ViewportState(0.1, 0.2, 4.0))
+        c.onTransform(0f, 0f, 2f, 500f, 400f)
+        c.toggleZoomLock()
+        c.onTransform(0f, 0f, .5f, 500f, 400f)
+        assertEquals(0, changes)
+        assertEquals(ViewportState(0.1, 0.2, 4.0), c.viewportState.value)
+        c.onTransform(3f, 0f, .5f, 500f, 400f)
+        assertEquals(1, changes)
+    }
+
     private companion object {
         const val EPS = 1e-9
     }

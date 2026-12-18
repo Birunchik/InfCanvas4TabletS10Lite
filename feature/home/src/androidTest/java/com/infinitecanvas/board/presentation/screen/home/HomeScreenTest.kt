@@ -316,6 +316,13 @@ class HomeScreenTest {
     }
 
     @Test
+    fun libraryMarkKeepsItsAspectRatioAtSidebarWidth() {
+        val mark = requireNotNull(context.getDrawable(R.drawable.library_mark))
+        val height = 42f * mark.intrinsicHeight / mark.intrinsicWidth
+        assertEquals(34f, height, 1f)
+    }
+
+    @Test
     fun sidebarOpensSettingsAndFolderCreation() {
         var requests = 0
         val vm = HomeViewModel(FakeBoardRepository(), FakeAppSettingsStore(), FakeBoardTransfer())

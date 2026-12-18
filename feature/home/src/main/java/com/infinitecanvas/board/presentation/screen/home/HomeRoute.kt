@@ -1,5 +1,6 @@
 package com.infinitecanvas.board.presentation.screen.home
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -23,6 +24,8 @@ fun HomeRoute(
     repository: BoardRepository,
     settingsStore: AppSettingsStore,
     boardTransfer: BoardTransfer,
+    initialImportUri: Uri? = null,
+    onInitialImportHandled: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenBoard: (Long) -> Unit,
     previewModifier: @Composable (Long) -> Modifier = { Modifier }
@@ -33,6 +36,8 @@ fun HomeRoute(
     CompositionLocalProvider(LocalPreviewModifier provides previewModifier) {
         HomeScreen(
             viewModel = viewModel,
+            initialImportUri = initialImportUri,
+            onInitialImportHandled = onInitialImportHandled,
             onOpenSettings = onOpenSettings,
             onOpenBoard = onOpenBoard
         )

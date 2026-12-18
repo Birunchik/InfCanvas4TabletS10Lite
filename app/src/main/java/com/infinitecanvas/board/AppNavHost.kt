@@ -1,5 +1,6 @@
 package com.infinitecanvas.board
 
+import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -7,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -33,9 +35,19 @@ fun AppNavHost(
     applicationScope: CoroutineScope,
     settingsStore: AppSettingsStore,
     boardTransfer: BoardTransfer,
-    formulaStore: FormulaStore
+    formulaStore: FormulaStore,
+    incomingBoardUri: Uri? = null,
+    onIncomingBoardUriHandled: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+
+    // Файл могли открыть извне, когда приложение уже стоит на экране доски или настроек:
+    // сначала возвращаемся на Home — там файл импортируется и откроется уже новая доска.
+    LaunchedEffect(incomingBoardUri) {
+        if (incomingBoardUri != null) {
+            navController.popBackStack(route = "home", inclusive = false)
+        }
+    }
 
     SharedTransitionLayout {
         NavHost(
@@ -50,6 +62,8 @@ fun AppNavHost(
                     repository = repository,
                     settingsStore = settingsStore,
                     boardTransfer = boardTransfer,
+                    initialImportUri = incomingBoardUri,
+                    onInitialImportHandled = onIncomingBoardUriHandled,
                     onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } },
                     onOpenBoard = { boardId ->
                         navController.navigate("board/$boardId") {

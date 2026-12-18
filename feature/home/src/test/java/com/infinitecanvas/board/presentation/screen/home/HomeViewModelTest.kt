@@ -1,10 +1,12 @@
 package com.infinitecanvas.board.presentation.screen.home
 
+import android.net.Uri
 import com.infinitecanvas.feature.home.R
 import com.infinitecanvas.board.domain.model.BoardSortOrder
 import com.infinitecanvas.board.domain.model.BoardSummary
 import com.infinitecanvas.board.domain.model.Folder
 import com.infinitecanvas.board.domain.port.BoardExportResult
+import com.infinitecanvas.board.domain.port.BoardImportResult
 import com.infinitecanvas.board.domain.port.BoardTransferError
 import java.io.File
 import java.io.IOException
@@ -12,6 +14,7 @@ import com.infinitecanvas.board.testing.FakeBoardRepository
 import com.infinitecanvas.board.testing.FakeAppSettingsStore
 import com.infinitecanvas.board.testing.FakeBoardTransfer
 import com.infinitecanvas.board.testing.MainDispatcherRule
+import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -640,5 +643,49 @@ class HomeViewModelTest {
         assertEquals(listOf(1L to true, 2L to true), repo.pinnedBoards.sortedBy { it.first })
         // Пин не снимает выделение — можно продолжить выбирать.
         assertTrue(vm.uiState.value.selectedBoardIds.isNotEmpty())
+    }
+
+    // --- 9. import (в т.ч. открытие файла извне через ACTION_VIEW) --------
+
+    @Test
+    fun `importBoard imports into the selected folder and emits open event`() = runTest {
+        val repo = FakeBoardRepository().apply { foldersFlow.value = listOf(folder(7)) }
+        val transfer = FakeBoardTransfer()
+        val vm = HomeViewModel(repo, FakeAppSettingsStore(), transfer)
+        val opened = mutableListOf<Long>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.openBoardEvents.collect { opened.add(it.id) }
+        }
+        val uri = mockk<Uri>()
+
+        vm.selectFilter(FolderFilter.Custom(7, "Work"))
+        vm.importBoard(uri)
+        advanceUntilIdle()
+
+        assertEquals(listOf(uri to 7L), transfer.importCalls)
+        assertEquals(listOf(1L), opened)
+    }
+
+    @Test
+    fun `importBoard failure emits the transfer error and no open event`() = runTest {
+        val transfer = FakeBoardTransfer().apply {
+            importResult = BoardImportResult.Failed(BoardTransferError.IO_ERROR)
+        }
+        val vm = HomeViewModel(FakeBoardRepository(), FakeAppSettingsStore(), transfer)
+        val opened = mutableListOf<Long>()
+        val errors = mutableListOf<HomeError>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.openBoardEvents.collect { opened.add(it.id) }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.errorEvents.collect { errors.add(it) }
+        }
+
+        vm.importBoard(mockk())
+        advanceUntilIdle()
+
+        assertEquals(1, transfer.importCalls.size)
+        assertTrue(opened.isEmpty())
+        assertEquals(listOf(R.string.error_transfer_io), errors.map { it.messageResId })
     }
 }

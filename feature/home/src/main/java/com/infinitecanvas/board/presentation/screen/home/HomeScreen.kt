@@ -56,15 +56,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun HomeScreen(
     viewModel: HomeViewModel,
+    initialImportUri: Uri? = null,
+    onInitialImportHandled: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenBoard: (Long) -> Unit
 ) {
-    LibraryTheme { LibraryContent(viewModel, onOpenSettings, onOpenBoard) }
+    LibraryTheme { LibraryContent(viewModel, initialImportUri, onInitialImportHandled, onOpenSettings, onOpenBoard) }
 }
 
 @Composable
 private fun LibraryContent(
     viewModel: HomeViewModel,
+    initialImportUri: Uri?,
+    onInitialImportHandled: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBoard: (Long) -> Unit
 ) {
@@ -124,6 +128,16 @@ private fun LibraryContent(
                 }
             }
             onOpenBoard(event.id)
+        }
+    }
+
+    // Доску открыли извне (ACTION_VIEW по .infcanvas из файлового менеджера): импортируем
+    // её как новую и открываем — тот же путь, что и импорт через кнопку на Home.
+    // Эффект идёт после подписки на openBoardEvents выше, чтобы не потерять событие открытия.
+    LaunchedEffect(viewModel, initialImportUri) {
+        if (initialImportUri != null) {
+            viewModel.importBoard(initialImportUri)
+            onInitialImportHandled()
         }
     }
 

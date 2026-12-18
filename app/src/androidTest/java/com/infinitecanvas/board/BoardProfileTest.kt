@@ -41,6 +41,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -188,6 +189,14 @@ class BoardProfileTest {
                 }
             }
         }
+        // A background activity can compose before its surface has a size.
+        withContext(Dispatchers.Main) {
+            withTimeout(10_000) {
+                while (activeView?.let { it.hasWindowFocus() && it.width > 0 && it.height > 0 } != true) {
+                    delay(50)
+                }
+            }
+        }
         delay(1500)
         Log.i(TAG, "surface=${view.width}x${view.height}")
         val w = view.width.toFloat()
@@ -311,6 +320,10 @@ class BoardProfileTest {
                 else if (renders.isNotEmpty()) renders[renders.lastIndex]++
             }
             Log.i(TAG, "tilesPerPinch=${renders.joinToString(",")}")
+            val compositions = Regex("""C\|$pid\|IC_ui(\w+)\|""").findAll(data)
+                .groupingBy { it.groupValues[1] }.eachCount()
+            Log.i(TAG, "screen=${compositions["Screen"] ?: 0} hud=${compositions["Hud"] ?: 0} " +
+                "canvas=${compositions["Canvas"] ?: 0} viewport=${compositions["Viewport"] ?: 0} percent=${compositions["Percent"] ?: 0}")
             Log.i(TAG, "markers=${markers.size} frames=${frames.size}")
             check(renders.size == cycles) { "Incomplete pinch trace" }
             check(markers.isNotEmpty()) { "No Perfetto raster markers" }
@@ -322,7 +335,7 @@ class BoardProfileTest {
                 fun us(metric: Int) = frame.getMetric(metric) / 1000
                 Log.i(TAG, "path=${entry.value} gpu=${us(FrameMetrics.GPU_DURATION)} " +
                     "draw=${us(FrameMetrics.DRAW_DURATION)} sync=${us(FrameMetrics.SYNC_DURATION)} " +
-                    "commands=${us(FrameMetrics.COMMAND_ISSUE_DURATION)} total=${us(FrameMetrics.TOTAL_DURATION)}")
+                    "commands=${us(FrameMetrics.COMMAND_ISSUE_DURATION)} layout=${us(FrameMetrics.LAYOUT_MEASURE_DURATION)} total=${us(FrameMetrics.TOTAL_DURATION)}")
             }
         }
 
@@ -353,6 +366,7 @@ class BoardProfileTest {
 
     private suspend fun gesture(steps: Int, pinch: Boolean = false, position: (Int) -> Point) =
         withContext(Dispatchers.Main) {
+            check(view.hasWindowFocus() && view.width > 0 && view.height > 0) { "Canvas is not active" }
             val start = SystemClock.uptimeMillis()
             val properties = Array(2) { i ->
                 MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER }
@@ -370,11 +384,14 @@ class BoardProfileTest {
             send(MotionEvent.ACTION_DOWN, 1, position(0))
             val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
             if (pinch) send(MotionEvent.ACTION_POINTER_DOWN or second, 2, position(0))
-            for (i in 1..steps) {
+            withTimeout(15_000) {
+                for (i in 1..steps) {
+                    awaitFrame()
+                    check(view.hasWindowFocus()) { "Canvas lost focus during gesture" }
+                    send(MotionEvent.ACTION_MOVE, if (pinch) 2 else 1, position(i))
+                }
                 awaitFrame()
-                send(MotionEvent.ACTION_MOVE, if (pinch) 2 else 1, position(i))
             }
-            awaitFrame()
             if (pinch) send(MotionEvent.ACTION_POINTER_UP or second, 2, position(steps))
             send(MotionEvent.ACTION_UP, 1, position(steps))
         }

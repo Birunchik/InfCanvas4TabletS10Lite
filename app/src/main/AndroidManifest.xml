@@ -18,12 +18,50 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.InfCanvas"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.InfCanvas.Launch"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Downloads может передать только ID документа и общий тип двоичных данных. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-infcanvas" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
+            <!-- Если имя видно в URI, принимаем и другие типы, например application/zip. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".infcanvas" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
+            <!-- Для URI без MIME Android требует отдельный фильтр без mimeType. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".infcanvas" />
             </intent-filter>
         </activity>
 

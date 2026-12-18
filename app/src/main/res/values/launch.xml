@@ -1,0 +1,11 @@
+<resources>
+    <color name="launch_background">#FFFFFF</color>
+    <color name="launch_foreground">#171717</color>
+    <item type="drawable" name="launch_mark">@drawable/library_mark</item>
+
+    <!-- До первого кадра Compose показываем только фон, без готового логотипа. -->
+    <style name="Theme.InfCanvas.Launch" parent="Theme.InfCanvas">
+        <item name="android:windowSplashScreenBackground">@color/launch_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

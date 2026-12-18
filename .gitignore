@@ -8,6 +8,7 @@ local.properties
 
 # Сборка: покрывает и корень, и все модули (app, core/*, feature/*, build-logic)
 build/
+.kotlin/
 /captures
 .externalNativeBuild
 .cxx

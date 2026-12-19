@@ -5,9 +5,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.infinitecanvas.board.domain.model.BoardSettings
 import com.infinitecanvas.board.domain.model.CropRect
+import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.data.testing.testImage
 import com.infinitecanvas.board.data.testing.testStroke
 import com.infinitecanvas.board.data.testing.testViewport
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.FileOutputStream
@@ -68,6 +71,36 @@ class BoardFileStorageTest {
         assertThat(payload.images[1].zIndex).isEqualTo(3)
         assertThat(payload.images[1].cropRect).isEqualTo(CropRect(0.1f, 0.2f, 0.9f, 0.8f))
         assertThat(payload.settings).isEqualTo(settings)
+    }
+
+    @Test
+    fun `large strokes decode in blocks without consuming following records`() = runTest {
+        val points = List(2051) { i ->
+            StrokePoint(-i * 1.25, i * .125, (i % 7) / 7f, 4_500_000_000L + i)
+        }
+        val strokes = listOf(testStroke(1, points), testStroke(2))
+        val images = listOf(testImage(id = 3, fileName = "фото.webp"))
+        storage.writeBoardPayload(boardId, strokes, images, testViewport(), BoardSettings())
+        val bytes = storage.getBoardFile(boardId).readBytes()
+        val input = object : ByteArrayInputStream(bytes) {
+            var reads = 0
+            override fun read(): Int {
+                reads++
+                return super.read()
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                return super.read(b, off, len)
+            }
+        }
+        val result = storage.readPayloadStrict(DataInputStream(input))
+        assertThat(result.strokes).isEqualTo(strokes)
+        assertThat(result.images).isEqualTo(images)
+        assertThat(input.available()).isEqualTo(0)
+        assertThat(input.reads).isLessThan(200)
+        assertThrows(EOFException::class.java) {
+            storage.readPayloadStrict(DataInputStream(ByteArrayInputStream(bytes, 0, bytes.size / 2)))
+        }
     }
 
     @Test

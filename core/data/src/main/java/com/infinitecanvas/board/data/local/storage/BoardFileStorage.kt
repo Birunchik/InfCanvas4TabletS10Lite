@@ -18,6 +18,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -203,6 +204,9 @@ class BoardFileStorage(context: Context) {
         // OOM/IllegalCapacity до того, как EOFException поймает мусор.
         val strokeCount = input.readInt().coerceIn(0, MAX_STROKE_COUNT)
         val strokes = ArrayList<Stroke>(strokeCount)
+        // One bounded scratch buffer per document. ByteBuffer defaults to
+        // big-endian, matching DataOutputStream, including unaligned longs.
+        val block = if (strokeCount > 0) ByteBuffer.allocate(POINTS_PER_BLOCK * POINT_BYTES) else null
 
         for (i in 0 until strokeCount) {
             val id = input.readLong()
@@ -227,15 +231,14 @@ class BoardFileStorage(context: Context) {
 
             val pointCount = input.readInt().coerceIn(0, MAX_POINT_COUNT)
             val points = ArrayList<StrokePoint>(pointCount)
-            for (j in 0 until pointCount) {
-                points.add(
-                    StrokePoint(
-                        x = input.readDouble(),
-                        y = input.readDouble(),
-                        pressure = input.readFloat(),
-                        timestampMs = input.readLong()
-                    )
-                )
+            while (points.size < pointCount) {
+                val count = minOf(pointCount - points.size, POINTS_PER_BLOCK)
+                val buffer = checkNotNull(block)
+                input.readFully(buffer.array(), 0, count * POINT_BYTES)
+                buffer.rewind()
+                repeat(count) {
+                    points.add(StrokePoint(buffer.double, buffer.double, buffer.float, buffer.long))
+                }
             }
 
             strokes.add(
@@ -301,6 +304,8 @@ class BoardFileStorage(context: Context) {
     private companion object {
         const val MAGIC_HEADER = 0x49434231 // "ICB1"
         const val FORMAT_VERSION = 2
+        const val POINT_BYTES = 8 + 8 + 4 + 8 // x, y, pressure, timestampMs
+        const val POINTS_PER_BLOCK = 1024
 
         // Верхние границы для счётчиков из файла. Реальные доски далеко ниже,
         // но и мусор из повреждённого файла не должен приводить к OOM.

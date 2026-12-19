@@ -15,7 +15,9 @@ internal class BoardViewModelFactory(
     private val imageStore: ImageStore,
     private val idGenerator: IdGenerator,
     private val applicationScope: CoroutineScope,
-    private val settingsStore: AppSettingsStore
+    private val settingsStore: AppSettingsStore,
+    private val initialBoardId: Long? = null,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     // isAssignableFrom — чтобы фабрика работала и для подклассов BoardViewModel;
@@ -28,8 +30,12 @@ internal class BoardViewModelFactory(
                 imageStore = imageStore,
                 idGenerator = idGenerator,
                 applicationScope = applicationScope,
-                settingsStore = settingsStore
-            ) as T
+                settingsStore = settingsStore,
+                nowMs = nowMs
+            ).also { model ->
+                // Start I/O while Compose is still building the screen.
+                initialBoardId?.let(model::openBoard)
+            } as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

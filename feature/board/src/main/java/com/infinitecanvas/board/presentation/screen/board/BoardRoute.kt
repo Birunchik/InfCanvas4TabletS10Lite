@@ -35,7 +35,8 @@ fun BoardRoute(
             imageStore = imageStore,
             idGenerator = idGenerator,
             applicationScope = applicationScope,
-            settingsStore = settingsStore
+            settingsStore = settingsStore,
+            initialBoardId = boardId
         )
     )
     BoardScreen(

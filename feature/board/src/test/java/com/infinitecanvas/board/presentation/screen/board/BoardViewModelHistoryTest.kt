@@ -69,7 +69,10 @@ class BoardViewModelHistoryTest {
         idGenerator = FakeIdGenerator()
         store = ViewModelStore()
         appScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.testDispatcher)
-        val factory = BoardViewModelFactory(repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore())
+        val factory = BoardViewModelFactory(
+            repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore(),
+            nowMs = { mainDispatcherRule.testDispatcher.scheduler.currentTime }
+        )
         vm = ViewModelProvider.create(store, factory)[BoardViewModel::class.java]
     }
 

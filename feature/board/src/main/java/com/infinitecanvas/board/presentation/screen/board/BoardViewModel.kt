@@ -25,6 +25,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,19 +47,21 @@ internal class BoardViewModel(
     // в onCleared может реально выполниться (viewModelScope к этому моменту отменён).
     private val applicationScope: CoroutineScope,
     private val settingsStore: AppSettingsStore,
+    nowMs: () -> Long,
     // Дефолт Main.immediate сохраняет прежнее поведение: viewModelScope и так
     // работает на Main. Тесты передают StandardTestDispatcher, чтобы управлять
     // delay/дебаунсом виртуальным временем.
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 ) : ViewModel() {
 
-    private val saves = BoardSaveCoordinator(viewModelScope, applicationScope, dispatcher, ::persist)
+    private val saves = BoardSaveCoordinator(viewModelScope, applicationScope, dispatcher, nowMs, ::persist)
     private val history = BoardHistory()
     val canUndo = history.canUndo
     val canRedo = history.canRedo
 
-    // Guard от повторного openBoard той же доски.
-    private val _isBoardLoadInProgress = MutableStateFlow(true)
+    private var loadJob: Job? = null
+    private var requestedBoardId: Long? = null
+    private var loadedBoardId: Long? = null
 
     // Глобальные настройки приложения (переключаемые фичи) — читаются из store.
     private val appSettings = MutableStateFlow(AppSettings())
@@ -151,10 +155,13 @@ internal class BoardViewModel(
 
     // --- Жизненный цикл и сохранение доски ---
     fun openBoard(boardId: Long) {
-        if (saves.currentBoardId == boardId && !_isBoardLoadInProgress.value) return
-        viewModelScope.launch(dispatcher) {
-            _isBoardLoadInProgress.value = true
+        if (requestedBoardId == boardId && loadJob?.isActive == true) return
+        loadJob?.cancel()
+        if (loadedBoardId == boardId) return
+        requestedBoardId = boardId
+        loadJob = viewModelScope.launch(dispatcher) {
             val doc = repository.loadBoard(boardId)
+            ensureActive()
             if (doc != null) {
                 saves.attach(boardId)
                 idGenerator.seedAtLeast(
@@ -169,8 +176,8 @@ internal class BoardViewModel(
                 toolController.setInitialSettings(doc.settings)
                 _boardTitle.value = doc.summary.title
                 history.clear()
+                loadedBoardId = boardId
             }
-            _isBoardLoadInProgress.value = false
         }
     }
 
@@ -213,7 +220,7 @@ internal class BoardViewModel(
 
     // Единственная точка записи доски. Снимки снимаются здесь, поэтому вызывающий
     // может менять состояние параллельно. Вызывается под saveMutex.
-    private suspend fun persist(boardId: Long, regenerateThumbnail: Boolean) {
+    private suspend fun persist(boardId: Long, regenerateThumbnail: Boolean): Boolean {
         val strokesSnapshot = strokes.value
         val imagesSnapshot = images.value
         val viewportSnapshot = viewportState.value
@@ -237,6 +244,8 @@ internal class BoardViewModel(
         )
         // Файлы удалённых картинок стираем только когда они больше не нужны истории.
         imageController.cleanupRemovedFiles(boardId, history.protectedImageFileNames(imagesSnapshot))
+        return regenerateThumbnail && (thumbPath != null ||
+            (strokesSnapshot.isEmpty() && imagesSnapshot.all { it.isPinned }))
     }
 
     // Image edits, undo and board loads replace the list. Stroke bounds are

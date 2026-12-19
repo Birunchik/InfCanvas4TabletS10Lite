@@ -1,6 +1,5 @@
 package com.infinitecanvas.board.presentation.screen.board
 
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,24 +11,25 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // Дебаунс автосохранения: пауза тишины после последней правки.
-private val AUTO_SAVE_DEBOUNCE = 1_500L.milliseconds
+private const val AUTO_SAVE_DEBOUNCE_MS = 1_500L
 
 // Accessed on Main. Writes can suspend while a newer revision is being edited.
 internal class BoardSaveCoordinator(
     private val scope: CoroutineScope,
     private val applicationScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
-    private val persist: suspend (Long, Boolean) -> Unit
+    private val nowMs: () -> Long,
+    // True when the requested preview was saved or intentionally removed.
+    private val persist: suspend (Long, Boolean) -> Boolean
 ) {
     var currentBoardId: Long? = null
         private set
     private var revision = 0L
     private var savedRevision = 0L
-    // Один активный таймер на все правки: scheduleAutoSave отменяет предыдущий,
-    // то есть это дебаунс, а не очередь последовательных записей.
+    private var contentRevision = 0L
+    private var thumbnailRevision = 0L
+    private var deadlineMs = 0L
     private var saveTimerJob: Job? = null
-    // Запрос «перегенерировать превью» переживает схлопывание нескольких правок в один таймер.
-    private var pendingThumbnailRequest: Boolean = false
     // Сериализует записи: таймер может сработать, пока предыдущая запись ещё идёт.
     private val saveMutex = Mutex()
     // Флаг «выход уже начат».
@@ -38,17 +38,24 @@ internal class BoardSaveCoordinator(
     fun attach(boardId: Long) {
         saveTimerJob?.cancel()
         currentBoardId = boardId
-        pendingThumbnailRequest = false
         isExiting = false
         revision++
         savedRevision = revision
+        contentRevision = revision
     }
 
-    private suspend fun write(boardId: Long, regenerateThumbnail: Boolean) {
+    private suspend fun write(boardId: Long, ensureThumbnail: Boolean) {
         if (boardId != currentBoardId) return
+        // Check after taking the mutex. An earlier save may already cover this exit.
+        val needPreview = contentRevision != thumbnailRevision &&
+            (ensureThumbnail || contentRevision > savedRevision)
+        if (savedRevision == revision && !needPreview) return
         val snapshotRevision = revision
-        persist(boardId, regenerateThumbnail)
-        if (snapshotRevision == revision) savedRevision = snapshotRevision
+        val snapshotContent = contentRevision
+        val previewSaved = persist(boardId, needPreview)
+        if (snapshotRevision < savedRevision) return // A different board was attached.
+        savedRevision = snapshotRevision
+        if (previewSaved) thumbnailRevision = snapshotContent
     }
 
     fun flushSaveAndThumbnail(onFinished: (() -> Unit)? = null) {
@@ -68,7 +75,7 @@ internal class BoardSaveCoordinator(
             withContext(NonCancellable) {
                 saveMutex.withLock {
                     do {
-                        write(boardId, regenerateThumbnail = true)
+                        write(boardId, ensureThumbnail = true)
                     } while (currentBoardId == boardId && revision != savedRevision)
                 }
             }
@@ -82,16 +89,22 @@ internal class BoardSaveCoordinator(
     fun scheduleAutoSave(regenerateThumbnail: Boolean) {
         val boardId = currentBoardId ?: return
         revision++
+        if (regenerateThumbnail) contentRevision = revision
         if (isExiting) return // The final flush drains edits made during its write.
-        pendingThumbnailRequest = pendingThumbnailRequest || regenerateThumbnail
-        saveTimerJob?.cancel()
+        deadlineMs = nowMs() + AUTO_SAVE_DEBOUNCE_MS
+        if (saveTimerJob?.isActive == true) return
         saveTimerJob = scope.launch(dispatcher) {
-            delay(AUTO_SAVE_DEBOUNCE)
-            val wantThumbnail = pendingThumbnailRequest
-            pendingThumbnailRequest = false
+            // Pan and zoom can update the deadline every frame.
+            while (true) {
+                val remaining = deadlineMs - nowMs()
+                if (remaining <= 0) break
+                delay(remaining)
+            }
+            saveTimerJob = null
+            val requestedRevision = revision
             withContext(NonCancellable) {
                 saveMutex.withLock {
-                    write(boardId = boardId, regenerateThumbnail = wantThumbnail)
+                    if (revision == requestedRevision) write(boardId, ensureThumbnail = false)
                 }
             }
         }
@@ -100,9 +113,9 @@ internal class BoardSaveCoordinator(
     fun close() {
         val boardId = currentBoardId
         if (boardId == null || revision == savedRevision || isExiting) return
-        applicationScope.launch {
+        applicationScope.launch(dispatcher) {
             saveMutex.withLock {
-                write(boardId = boardId, regenerateThumbnail = true)
+                write(boardId, ensureThumbnail = true)
             }
         }
     }

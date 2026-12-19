@@ -10,6 +10,7 @@ import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.WorldBounds
+import com.infinitecanvas.board.domain.repository.BoardRepository
 import com.infinitecanvas.board.testing.FakeBoardRepository
 import com.infinitecanvas.board.testing.FakeBoardThumbnailer
 import com.infinitecanvas.board.testing.FakeAppSettingsStore
@@ -30,6 +31,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,7 +64,10 @@ class BoardViewModelTest {
         idGenerator = FakeIdGenerator()
         store = ViewModelStore()
         appScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.testDispatcher)
-        val factory = BoardViewModelFactory(repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore())
+        val factory = BoardViewModelFactory(
+            repository, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore(),
+            nowMs = { mainDispatcherRule.testDispatcher.scheduler.currentTime }
+        )
         // create(...) вместо конструктора: в lifecycle 2.11 конструктор deprecated.
         vm = ViewModelProvider.create(store, factory)[BoardViewModel::class.java]
     }
@@ -68,6 +75,48 @@ class BoardViewModelTest {
     // Tests explicitly clear the store when they need to exercise the final save.
 
     // ── Тест 1: openBoard-guard ──
+    @Test
+    fun duplicateRequestsBeforeFirstLoadStartsReadOnlyOnce() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        assertEquals(listOf(1L), repository.loadCalls)
+    }
+
+    @Test
+    fun switchingBoardsCancelsQueuedLoad() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        vm.openBoard(2L)
+        advanceUntilIdle()
+        assertEquals(listOf(2L), repository.loadCalls)
+    }
+
+    @Test
+    fun lateResultOfInitialLoadCannotOverwriteNewBoard() = runTest(mainDispatcherRule.testDispatcher) {
+        lateinit var first: Continuation<BoardDocument>
+        val delayed = object : BoardRepository by repository {
+            override suspend fun loadBoard(boardId: Long): BoardDocument {
+                if (boardId == 1L) return suspendCoroutine { first = it }
+                return emptyDocument().copy(strokes = listOf(sampleStroke(2L)))
+            }
+        }
+        val factory = BoardViewModelFactory(
+            delayed, thumbnailer, imageStore, idGenerator, appScope, FakeAppSettingsStore(),
+            initialBoardId = 1L, nowMs = { testScheduler.currentTime }
+        )
+        val secondStore = ViewModelStore()
+        val model = ViewModelProvider.create(secondStore, factory)[BoardViewModel::class.java]
+        runCurrent()
+        model.openBoard(2L)
+        runCurrent()
+        first.resume(emptyDocument().copy(strokes = listOf(sampleStroke(1L))))
+        advanceUntilIdle()
+        assertEquals(2L, model.strokes.value.single().id)
+        secondStore.clear()
+    }
+
     @Test
     fun openBoard_sameIdTwice_loadsOnce() = runTest(mainDispatcherRule.testDispatcher) {
         repository.boardToLoad = emptyDocument()
@@ -92,15 +141,82 @@ class BoardViewModelTest {
         vm.onStrokeCommitted(sampleStroke(1L))
         advanceTimeBy(1_000.milliseconds) // t=1000 — job1 не сработал
 
-        // Второе изменение: job1 отменён, job2 стартует на t=1000, delay на t=2500.
+        // Второе изменение сдвигает срок существующего таймера до t=2500.
         vm.onStrokeCommitted(sampleStroke(2L))
         advanceTimeBy(1_000.milliseconds) // t=2000 — job2 не сработал
 
         assertTrue("дебаунс не должен сработать до t=2500", repository.saveCalls.isEmpty())
 
-        advanceTimeBy(600.milliseconds) // t=2600 > 2500 — job2 срабатывает
+        advanceTimeBy(600.milliseconds) // t=2600 > 2500 — таймер срабатывает
         assertEquals(1, repository.saveCalls.size)
         assertEquals(2, repository.saveCalls[0].strokes.size)
+    }
+
+    @Test
+    fun exitAfterAutosaveSkipsDuplicatePayloadAndThumbnail() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        vm.onStrokeCommitted(sampleStroke(1L))
+        advanceUntilIdle()
+        var finished = false
+        vm.flushSaveAndThumbnail { finished = true }
+        advanceUntilIdle()
+        assertTrue(finished)
+        assertEquals(1, repository.saveCalls.size)
+        assertEquals(1, thumbnailer.calls.size)
+    }
+
+    @Test
+    fun exitWaitsForAutosaveAndOnlyWritesNewCamera() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        vm.onStrokeCommitted(sampleStroke(1L))
+        advanceUntilIdle()
+        repeat(720) { vm.onTransform(1f, 0f, 1f, 0f, 0f) }
+        var finished = false
+        vm.flushSaveAndThumbnail { finished = true }
+        runCurrent()
+        assertTrue(!finished)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(finished)
+        assertEquals(2, repository.saveCalls.size)
+        assertEquals(720.0, repository.saveCalls.last().viewport.offsetX, 0.0)
+        assertEquals(1, thumbnailer.calls.size)
+    }
+
+    @Test
+    fun closeDuringAutosaveDoesNotQueueSameRevisionAgain() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        vm.onStrokeCommitted(sampleStroke(1L))
+        advanceUntilIdle()
+        store.clear()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, repository.saveCalls.size)
+        assertEquals(1, thumbnailer.calls.size)
+    }
+
+    @Test
+    fun exitRetriesMissingThumbnailForNonemptyBoard() = runTest(mainDispatcherRule.testDispatcher) {
+        repository.boardToLoad = emptyDocument()
+        vm.openBoard(1L)
+        advanceUntilIdle()
+        thumbnailer.result = null
+        vm.onStrokeCommitted(sampleStroke(1L))
+        advanceUntilIdle()
+        thumbnailer.result = "/fake/retry.webp"
+        vm.flushSaveAndThumbnail()
+        advanceUntilIdle()
+        assertEquals("/fake/retry.webp", repository.saveCalls.last().thumbnailPath)
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.sortedForDisplay
 import com.infinitecanvas.board.domain.port.ImageStore
 import com.infinitecanvas.board.domain.repository.BoardRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -92,10 +93,12 @@ internal class BoardRepositoryImpl(
 
     // Сначала метаданные: нет строки — доска удалена, файл можно не читать.
     // Файл и summary читаются раздельно, поэтому теоретически могут разойтись.
-    override suspend fun loadBoard(boardId: Long): BoardDocument? {
-        val entity = dao.getBoardById(boardId) ?: return null
+    // Continue from the Room query to the payload without waiting for the
+    // main thread to finish the initial composition in between.
+    override suspend fun loadBoard(boardId: Long): BoardDocument? = withContext(Dispatchers.IO) {
+        val entity = dao.getBoardById(boardId) ?: return@withContext null
         val payload = fileStorage.readBoardPayload(boardId)
-        return BoardDocument(
+        BoardDocument(
             summary = entity.toDomain(),
             strokes = payload.strokes,
             images = payload.images,

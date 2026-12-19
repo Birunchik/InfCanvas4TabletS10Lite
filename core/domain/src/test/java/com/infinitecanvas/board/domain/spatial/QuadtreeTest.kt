@@ -23,6 +23,24 @@ class QuadtreeTest {
     }
 
     @Test
+    fun `subdivided tree matches inclusive scan across axes and parent boundaries`() {
+        val strokes = List(625) { i ->
+            val x = (i % 25 - 12) * 100.0
+            val y = (i / 25 - 12) * 100.0
+            val radius = if (i % 3 == 0) 0.0 else 10.0
+            stroke(i.toLong(), x to y).copy(bounds = WorldBounds.fromCenter(x, y, radius))
+        }
+        val tree = Quadtree.build(strokes)
+        val remaining = strokes.filter { it.id % 5 != 0L }
+        strokes.filter { it.id % 5 == 0L }.forEach { tree.remove(it.id) }
+        for (x in -12..12) for (y in -12..12) {
+            val area = WorldBounds.fromCenter(x * 100.0, y * 100.0, 90.0)
+            assertThat(queryAll(tree, area).map { it.id })
+                .containsExactlyElementsIn(remaining.filter { it.bounds.intersects(area) }.map { it.id })
+        }
+    }
+
+    @Test
     fun `empty tree query returns nothing`() {
         val tree = Quadtree.build(emptyList())
 

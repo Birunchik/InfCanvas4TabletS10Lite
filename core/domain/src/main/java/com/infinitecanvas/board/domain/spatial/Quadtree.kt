@@ -24,7 +24,8 @@ import kotlin.math.sqrt
  * в родителе. query обязан обходить items родителя и детей, а не только листья.
  */
 class Quadtree private constructor(
-    private var root: Node
+    private var root: Node,
+    expectedSize: Int
 ) {
     companion object {
         // Ограничения узла: 8 элементов до деления, глубина 20. При большем числе
@@ -43,7 +44,7 @@ class Quadtree private constructor(
                 ),
                 0
             )
-            val tree = Quadtree(emptyRoot)
+            val tree = Quadtree(emptyRoot, strokes.size)
             for (i in strokes.indices) {
                 tree.insert(strokes[i])
             }
@@ -55,14 +56,15 @@ class Quadtree private constructor(
      * Обратный индекс: stroke.id → узел, где физически лежит штрих.
      * Обновляется при каждой вставке и каждом перераспределении при subdivide.
      */
-    private val nodeById = HashMap<Long, Node>()
+    private val nodeById = HashMap<Long, Node>(expectedSize + expectedSize / 3 + 1)
+    private val onRelocate: (Long, Node) -> Unit = { id, node -> nodeById[id] = node }
 
     /**
      * Индекс: stroke.id → текущие bounds штриха в дереве. Нужен [update], чтобы
      * понять, изменились ли bounds штриха, не обходя узлы. Поддерживается в [insert]
      * и [remove] синхронно с [nodeById].
      */
-    private val idToBounds = HashMap<Long, WorldBounds>()
+    private val idToBounds = HashMap<Long, WorldBounds>(expectedSize + expectedSize / 3 + 1)
 
     /**
      * Вставляет штрих в дерево.
@@ -73,7 +75,7 @@ class Quadtree private constructor(
      * @param stroke Штрих для добавления в индекс.
      */
     fun insert(stroke: Stroke) {
-        root.insert(stroke) { id, node -> nodeById[id] = node }
+        root.insert(stroke, onRelocate)
         idToBounds[stroke.id] = stroke.bounds
     }
 
@@ -253,22 +255,21 @@ class Quadtree private constructor(
          * вызывающим — актуальный узел доступен через [onRelocate].
          */
         fun insert(stroke: Stroke, onRelocate: (Long, Node) -> Unit) {
-            val kids = children
-            if (kids != null) {
-                val childIndex = getChildIndex(stroke.bounds)
-                if (childIndex != -1) {
-                    kids[childIndex].insert(stroke, onRelocate)
-                    return
-                }
+            var node = this
+            while (true) {
+                val kids = node.children ?: break
+                val childIndex = node.getChildIndex(stroke.bounds)
+                if (childIndex == -1) break
+                node = kids[childIndex]
             }
 
             // В ребёнка пускаем только при полном contains; иначе штрих остаётся
             // здесь — иначе query потеряет его на границе квадрантов.
-            items.add(stroke)
-            onRelocate(stroke.id, this)
+            node.items.add(stroke)
+            onRelocate(stroke.id, node)
 
-            if (children == null && items.size > MAX_ITEMS_PER_NODE && depth < MAX_DEPTH) {
-                subdivide(onRelocate)
+            if (node.children == null && node.items.size > MAX_ITEMS_PER_NODE && node.depth < MAX_DEPTH) {
+                node.subdivide(onRelocate)
             }
         }
 
@@ -321,12 +322,13 @@ class Quadtree private constructor(
 
         private fun getChildIndex(itemBounds: WorldBounds): Int {
             val kids = children ?: return -1
-            for (i in kids.indices) {
-                if (kids[i].bounds.contains(itemBounds)) {
-                    return i
-                }
-            }
-            return -1
+            // The top-left child's far corner is the split point. Prefer
+            // left/top on equality, as in the original inclusive search.
+            val split = kids[0].bounds
+            val column = if (itemBounds.maxX <= split.maxX) 0 else 1
+            val row = if (itemBounds.maxY <= split.maxY) 0 else 2
+            val index = row + column
+            return if (kids[index].bounds.contains(itemBounds)) index else -1
         }
     }
 }

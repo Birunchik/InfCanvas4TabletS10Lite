@@ -9,7 +9,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-private const val PREFETCH_ZOOM = 1.15
+private const val PREFETCH_ZOOM = 1.30
 
 internal enum class RasterMode { WORLD, TILES, VECTOR }
 
@@ -52,16 +52,18 @@ internal class RasterCoordinator(
         if (mode != RasterMode.WORLD && !keepOverview) world.clear(resetBounds = strokes.isEmpty())
         // Start warming the first tile level just before crossing the overview
         // threshold. Skip pans, zoom-out and settled frames. No extra cache.
-        val nextScale = viewport.scale * PREFETCH_ZOOM
-        val prefetch = mode == RasterMode.WORLD && transforming && viewport.scale > lastScale &&
-            nextScale < 8.0 && !world.canRasterize(strokes, nextScale)
+        // Aim at the transition, not a moving prediction that can jump to
+        // the next power of two and discard the level needed at handoff.
+        val approaching = mode == RasterMode.WORLD && transforming && viewport.scale > lastScale
+        val nextScale = if (approaching) world.maxOverviewScale(strokes) else Double.POSITIVE_INFINITY
         lastScale = viewport.scale
-        if (prefetch) {
+        if (nextScale > 0.0 && nextScale < 8.0 && nextScale < viewport.scale * PREFETCH_ZOOM) {
+            val factor = nextScale / viewport.scale
             val centerX = size.width * 0.5
             val centerY = size.height * 0.5
             val ahead = ViewportState(
-                centerX + (viewport.offsetX - centerX) * PREFETCH_ZOOM,
-                centerY + (viewport.offsetY - centerY) * PREFETCH_ZOOM,
+                centerX + (viewport.offsetX - centerX) * factor,
+                centerY + (viewport.offsetY - centerY) * factor,
                 nextScale
             )
             tiles.request(strokes, tree, ahead, size.width, size.height, transforming = true)

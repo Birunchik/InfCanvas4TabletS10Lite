@@ -162,8 +162,13 @@ class TileRasterCacheTest {
         }
         request(.7)
         assertEquals(0, coordinator.tiles.count)
-        request(.88)
+        // The overview ends at ~0.94. Start warming before the last 15%
+        // and keep the first tile level even when the prediction exceeds 1.
+        request(.76)
         assertTrue(coordinator.tiles.count > 0)
+        val firstPlan = coordinator.tiles.stats()
+        request(.88)
+        assertEquals(firstPlan, coordinator.tiles.stats())
         request(.86)
         assertEquals(0, coordinator.tiles.count)
         request(.88)

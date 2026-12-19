@@ -185,10 +185,13 @@ internal class BoardRasterCache(
      * За пределами этого диапазона используются тайлы.
      */
     fun canRasterize(strokes: List<Stroke>, scale: Double): Boolean {
-        if (strokes.isEmpty()) return false
+        return strokes.isNotEmpty() && scale <= maxOverviewScale(strokes)
+    }
+
+    fun maxOverviewScale(strokes: List<Stroke>): Double {
+        if (strokes.isEmpty()) return 0.0
         val bounds = contentBoundsFor(strokes)
-        val neededPx = max(bounds.width, bounds.height) * scale
-        return neededPx <= MAX_RASTER_DIM * RASTER_MAX_OVERSCALE
+        return MAX_RASTER_DIM * RASTER_MAX_OVERSCALE / max(bounds.width, bounds.height)
     }
 
     private fun contentBoundsFor(strokes: List<Stroke>): WorldBounds {

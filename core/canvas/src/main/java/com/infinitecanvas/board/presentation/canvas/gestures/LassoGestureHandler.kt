@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import com.infinitecanvas.board.domain.model.StrokePoint
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.spatial.LassoSelector
@@ -34,7 +35,9 @@ internal class LassoGestureHandler(
         if (capture == null && selectedImageId() != null) onImageSelected(null)
         val start = down.position
         val vp = viewportState()
+        val isStylus = down.type == PointerType.Stylus
         try {
+            if (isStylus) onLassoPosChanged(start)
             while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.singleOrNull { it.id == down.id } ?: return
@@ -42,6 +45,7 @@ internal class LassoGestureHandler(
                 change.consume()
                 val x = change.position.x.coerceIn(0f, size.width.toFloat())
                 val y = change.position.y.coerceIn(0f, size.height.toFloat())
+                if (isStylus && change.pressed) onLassoPosChanged(Offset(x, y))
                 val rect = IntRect(
                     minOf(start.x, x).roundToInt(), minOf(start.y, y).roundToInt(),
                     maxOf(start.x, x).roundToInt(), maxOf(start.y, y).roundToInt()

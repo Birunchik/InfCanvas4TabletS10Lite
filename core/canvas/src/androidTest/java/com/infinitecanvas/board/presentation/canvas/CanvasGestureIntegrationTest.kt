@@ -1,5 +1,9 @@
 package com.infinitecanvas.board.presentation.canvas
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -7,7 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -45,8 +52,7 @@ import org.junit.runner.RunWith
  * ВАЖНО про стилус: Compose UI Test 1.13 не предоставляет performStylusInput —
  * доступны только performTouchInput / performMouseInput / performKeyInput /
  * performScrollWheelInput. Стилус (PointerType.Stylus) через публичный API
- * недостижим. Тесты эрейзера и S-Pen-специфики перенесены в Plan 2 Phase 5
- * (StylusHardwareButtonTest) через raw MotionEvent с toolType=TOOL_TYPE_STYLUS.
+ * недостижим. Для проверки курсора отправляем MotionEvent с TOOL_TYPE_STYLUS.
  *
  * Покрываемые сценарии:
  *   - pan (1 палец без finger drawing) → onTransform с pan
@@ -307,6 +313,48 @@ class CanvasGestureIntegrationTest {
     }
 
     // ---------- lasso ----------
+
+    @Test
+    fun rectangleCursorFollowsStylus() = checkStylusCursor(LassoMode.RECTANGLE)
+
+    @Test
+    fun screenshotCursorFollowsStylus() = checkStylusCursor(LassoMode.SCREENSHOT)
+
+    private fun checkStylusCursor(mode: LassoMode) {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            CanvasUnderTest(activeTool = CanvasTool.LASSO, lassoMode = mode)
+        }
+        awaitCanvas()
+        val canvas = compose.onNodeWithTag("canvas")
+        val origin = canvas.fetchSemanticsNode().boundsInRoot.topLeft
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, position: Float) = compose.runOnIdle {
+            val pen = MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_STYLUS
+            }
+            val coords = MotionEvent.PointerCoords().apply {
+                x = origin.x + position
+                y = origin.y + position
+                pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f
+            }
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 1,
+                arrayOf(pen), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, 75f)
+        try {
+            send(MotionEvent.ACTION_MOVE, 175f)
+            // За углом рамки видна только голубая заливка круга под пером.
+            val pixels = canvas.captureToImage().toPixelMap()
+            assertTrue(pixels[180, 180].red < 0.93f)
+            assertTrue(pixels[70, 70].red > 0.95f)
+        } finally {
+            send(MotionEvent.ACTION_UP, 175f)
+        }
+    }
 
     @Test
     fun rectangleSelectsWithOneDiagonal() {

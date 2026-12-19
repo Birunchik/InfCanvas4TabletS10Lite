@@ -12,6 +12,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.FrameMetrics
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.node.RootForTest
@@ -25,6 +26,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.infinitecanvas.board.domain.model.BoardDocument
 import com.infinitecanvas.board.domain.model.BoardImage
+import com.infinitecanvas.board.domain.model.Stroke
 import com.infinitecanvas.board.domain.model.WorldBounds
 import com.infinitecanvas.board.domain.model.ViewportState
 import com.infinitecanvas.board.domain.model.StrokePoint
@@ -35,6 +37,7 @@ import com.infinitecanvas.board.domain.repository.BoardRepository
 import com.infinitecanvas.board.presentation.screen.board.BoardRoute
 import com.infinitecanvas.board.presentation.theme.ui.InfCanvasTheme
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.android.awaitFrame
@@ -51,9 +54,11 @@ import kotlin.math.sin
  * Opt-in. Run :app:connectedDebugAndroidTest with -PprofileBoards=true and
  * android.testInstrumentationRunnerArguments.class set to this class.
  * Use exportNumber=1 or 2 only with permission to read the corresponding Download export.
- * cycles=0 exercises lasso and drag. Positive cycles repeat zoom with optional
- * generated JPEGs (photos), reopening the same imported copy (opens) in one process.
+ * cycles=0 exercises lasso and drag. Positive cycles repeat zoom. Both modes
+ * support generated JPEGs (photos) and reopening the imported copy (opens).
  * traceZoom=1 pairs the application's Perfetto counters with FrameMetrics.
+ * loadOnly=1 measures real repository reads and the first committed board frame.
+ * indexProbe=1 isolates repository and Quadtree costs without composing a screen.
  * Set tracePauseMs to add an idle gap after the second pinch.
  * Run memory comparisons separately, without tracing.
  * Set settleMs to sample memory again after closing each activity.
@@ -94,10 +99,32 @@ class BoardProfileTest {
             file.delete()
         }
         val started = SystemClock.elapsedRealtime()
+        if (argument("indexProbe", 0, 1) == 1) {
+            runBlocking(Dispatchers.Main) {
+                repeat(argument("opens", 1, 20).coerceAtLeast(1)) { index ->
+                    val start = System.nanoTime()
+                    val doc = requireNotNull(container.repository.loadBoard(id))
+                    val read = System.nanoTime()
+                    val tree = Quadtree.build(doc.strokes)
+                    val built = System.nanoTime()
+                    check(doc.strokes.isNotEmpty())
+                    val hits = ArrayList<Stroke>()
+                    tree.query(doc.strokes.first().bounds, hits)
+                    check(hits.isNotEmpty())
+                    Log.i(TAG, "board=$board sample=${index + 1} readUs=${(read - start) / 1000} " +
+                        "indexUs=${(built - read) / 1000}")
+                }
+            }
+            Log.i(TAG, "stage=closed")
+            return
+        }
         val settleMs = argument("settleMs", 0, 30_000)
         repeat(argument("opens", 1, 20).coerceAtLeast(1)) { index ->
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                runBlocking { profile(container, id, board!!, scenario) }
+                runBlocking {
+                    if (argument("loadOnly", 0, 1) == 1) profileOpen(container, id, board!!, index + 1, scenario)
+                    else profile(container, id, board!!, scenario)
+                }
             }
             activeView = null
             val elapsed = (SystemClock.elapsedRealtime() - started) / 1000
@@ -111,6 +138,68 @@ class BoardProfileTest {
 
     private fun argument(name: String, default: Int, limit: Int) =
         InstrumentationRegistry.getArguments().getString(name)?.toIntOrNull()?.coerceIn(0, limit) ?: default
+
+    // Measure navigation in an already running process. Import and Activity
+    // startup are outside the interval. No preload or synthetic viewport.
+    private suspend fun profileOpen(
+        app: AppContainer, id: Long, number: String, index: Int, scenario: ActivityScenario<ComponentActivity>
+    ) {
+        val committed = CompletableDeferred<Long>()
+        val title = "ProfileBoard"
+        var start = 0L
+        var readStart = 0L
+        var loaded = 0L
+        var prepared = 0L
+        var strokeCount = 0
+        var pointCount = 0
+        fun hasTitle(node: SemanticsNode): Boolean =
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == title } == true ||
+                node.children.any { hasTitle(it) }
+        val repository = object : BoardRepository by app.repository {
+            override suspend fun loadBoard(boardId: Long): BoardDocument {
+                check(readStart == 0L) { "Duplicate board load" }
+                readStart = System.nanoTime()
+                val doc = requireNotNull(app.repository.loadBoard(boardId))
+                loaded = System.nanoTime()
+                strokeCount = doc.strokes.size
+                pointCount = doc.strokes.sumOf { it.points.size }
+                // Main resumes the ViewModel inline. This measures the next
+                // queue turn, including index construction and state publication.
+                view.post { prepared = System.nanoTime() }
+                return doc.copy(summary = doc.summary.copy(title = title))
+            }
+        }
+        scenario.onActivity { activity ->
+            val decor = activity.window.decorView
+            decor.keepScreenOn = true
+            decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    // The title is published after strokes, index and viewport.
+                    if (loaded != 0L && decor.hasWindowFocus() &&
+                        hasTitle((view as RootForTest).semanticsOwner.rootSemanticsNode)
+                    ) {
+                        decor.viewTreeObserver.removeOnPreDrawListener(this)
+                        decor.viewTreeObserver.registerFrameCommitCallback { committed.complete(System.nanoTime()) }
+                    }
+                    return true
+                }
+            })
+            start = System.nanoTime()
+            activity.setContent {
+                activeView = LocalView.current
+                InfCanvasTheme {
+                    BoardRoute(id, repository, app.thumbnailGenerator, app.imageStore,
+                        app.idGenerator, app.applicationScope, app.settingsStore, app.formulaStore) {}
+                }
+            }
+        }
+        val end = withTimeout(15_000) { committed.await() }
+        check(prepared >= loaded && strokeCount > 0)
+        Log.i(TAG, "board=$number sample=$index strokes=$strokeCount points=$pointCount " +
+            "readUs=${(loaded - readStart) / 1000} dispatchUs=${(prepared - loaded) / 1000} " +
+            "readyUs=${(end - readStart) / 1000} openUs=${(end - start) / 1000}")
+        delay(300)
+    }
 
     // Generate independent JPEG files in the sandbox. Never read the user's gallery.
     private fun fixtures(app: AppContainer, id: Long, camera: ViewportState, w: Double, h: Double): List<BoardImage> {
@@ -166,7 +255,7 @@ class BoardProfileTest {
             height * .57 - scale * (top + bottom) / 2, scale
         )
         val cycles = argument("cycles", 0, 200)
-        val images = if (cycles > 0) fixtures(app, id, camera, width, height) else emptyList()
+        val images = fixtures(app, id, camera, width, height)
         scenario.onActivity { activity ->
             activity.setContent {
                 val view = LocalView.current
@@ -259,9 +348,12 @@ class BoardProfileTest {
             point(cx + .12f * sin(t * PI * 4).toFloat() + .04f * t.toFloat(),
                 cy + .08f * sin(t * PI * 2).toFloat())
         }
-        Log.i(TAG, "board=$number stage=drag " + stats("gfxinfo $pid") + " " + stats("meminfo $pid"))
+        Log.i(TAG, "board=$number photos=${images.size} stage=drag " + stats("gfxinfo $pid") + " " + stats("meminfo $pid"))
         delay(3000)
         val moved = requireNotNull(app.repository.loadBoard(id)).let { saved ->
+            check(images.all { photo ->
+                saved.images.any { it.id == photo.id && it.bounds == photo.bounds }
+            }) { "Dragging strokes moved or removed a background photo" }
             strokes.indices.count { saved.strokes[it].bounds != strokes[it].bounds }
         }
         Log.i(TAG, "board=$number moved=$moved settled " + stats("meminfo $pid"))

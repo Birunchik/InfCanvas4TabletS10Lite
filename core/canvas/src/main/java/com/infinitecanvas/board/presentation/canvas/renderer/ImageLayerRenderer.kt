@@ -149,21 +149,29 @@ internal fun DrawScope.drawBoardImage(
     dstWidth: Float,
     dstHeight: Float
 ) {
+    val width = bitmap.width
+    val height = bitmap.height
+    val dstOffset = IntOffset(dstMinX.roundToInt(), dstMinY.roundToInt())
+    val dstSize = IntSize(dstWidth.roundToInt().coerceAtLeast(1), dstHeight.roundToInt().coerceAtLeast(1))
+    if (cropRect == CropRect.FULL) {
+        drawImage(bitmap, IntOffset.Zero, IntSize(width, height), dstOffset, dstSize)
+        return
+    }
     val u0 = cropRect.minU.coerceIn(0f, 1f)
     val v0 = cropRect.minV.coerceIn(0f, 1f)
     val u1 = cropRect.maxU.coerceIn(u0, 1f)
     val v1 = cropRect.maxV.coerceIn(v0, 1f)
 
-    val srcW = (bitmap.width * (u1 - u0)).roundToInt().coerceIn(1, bitmap.width)
-    val srcH = (bitmap.height * (v1 - v0)).roundToInt().coerceIn(1, bitmap.height)
-    val srcX = (bitmap.width * u0).roundToInt().coerceIn(0, bitmap.width - srcW)
-    val srcY = (bitmap.height * v0).roundToInt().coerceIn(0, bitmap.height - srcH)
+    val srcW = (width * (u1 - u0)).roundToInt().coerceIn(1, width)
+    val srcH = (height * (v1 - v0)).roundToInt().coerceIn(1, height)
+    val srcX = (width * u0).roundToInt().coerceIn(0, width - srcW)
+    val srcY = (height * v0).roundToInt().coerceIn(0, height - srcH)
 
     drawImage(
         image = bitmap,
         srcOffset = IntOffset(srcX, srcY),
         srcSize = IntSize(srcW, srcH),
-        dstOffset = IntOffset(dstMinX.roundToInt(), dstMinY.roundToInt()),
-        dstSize = IntSize(dstWidth.roundToInt().coerceAtLeast(1), dstHeight.roundToInt().coerceAtLeast(1))
+        dstOffset = dstOffset,
+        dstSize = dstSize
     )
 }

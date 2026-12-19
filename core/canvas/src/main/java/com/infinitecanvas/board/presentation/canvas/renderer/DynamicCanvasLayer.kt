@@ -3,6 +3,7 @@ package com.infinitecanvas.board.presentation.canvas.renderer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
@@ -62,8 +63,11 @@ internal fun DynamicCanvasLayer(
     // Translate an already recorded selection instead of recording the bitmap and
     // dashed outline again. Pinned images and partially clipped selections still
     // need independent screen-space drawing.
+    // World photos stay in StaticCanvasLayer. Only pinned photos and image
+    // controls share this layer with the translated strokes.
+    val pinnedImages = remember(images) { images.filter { it.isPinned } }
     val movingLayer = interactionState.selectionDragActive && selectionBounds != null &&
-        selectedStrokeIds.isNotEmpty() && images.isEmpty() &&
+        selectedStrokeIds.isNotEmpty() && pinnedImages.isEmpty() && selectedImageId == null && !cropMode &&
         visibleBounds.minX <= selectionBounds.minX && visibleBounds.maxX >= selectionBounds.maxX &&
         visibleBounds.minY <= selectionBounds.minY && visibleBounds.maxY >= selectionBounds.maxY &&
         dragBackground.version > 0 && dragBackground.cachedFor(
@@ -162,7 +166,11 @@ internal fun DynamicCanvasLayer(
             }
         }
 
-        withTransform({
+        // Most pinch frames have no world-space overlay to record.
+        val vectorDrag = selectionDragging && selectionRaster == null
+        if (!vectorDrag && gestureHandler.activePoints.isEmpty() && gestureHandler.lassoPoints.size < 2) {
+            if (renderState.activeStrokeCache.pointCount != 0) renderState.activeStrokeCache.reset()
+        } else withTransform({
             translate(
                 left = viewportState.offsetX.toFloat(),
                 top = viewportState.offsetY.toFloat()
@@ -179,7 +187,7 @@ internal fun DynamicCanvasLayer(
             // 4. Выделенные штрихи со сдвигом драга — поверх сцены, где их нет.
             // Запасной путь: выделение не влезло в растр (слишком большое) — рисуем
             // его вектором, как раньше.
-            if (selectionDragging && selectionRaster == null) {
+            if (vectorDrag) {
                 // Запрос расширен на величину драга: bounds выделенных в модели и
                 // quadtree ещё старые, и у края экрана они выпали бы из набора.
                 val queryBounds = WorldBounds(
@@ -229,7 +237,7 @@ internal fun DynamicCanvasLayer(
         // Здесь, а не в статическом слое: они обязаны лежать поверх рисуемого штриха
         // и выделения (порядок слоёв сохраняем), но под оверлеями.
         drawPinnedImages(
-            images = images,
+            images = pinnedImages,
             boardId = boardId,
             imageCache = imageCache,
             gestureHandler = gestureHandler,

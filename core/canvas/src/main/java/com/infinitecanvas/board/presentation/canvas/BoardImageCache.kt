@@ -52,8 +52,13 @@ class BoardImageCache(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val maxCacheKb: Int = 32 * 1024
 ) {
+    private var allPhotosReady = false
     private val cache = object : LruCache<String, Photo>(maxCacheKb) {
         override fun sizeOf(key: String, value: Photo) = value.kb
+
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Photo, newValue: Photo?) {
+            allPhotosReady = false
+        }
     }
     private val permits = Semaphore(2)
     private val inFlight = HashSet<String>()
@@ -84,6 +89,7 @@ class BoardImageCache(
             source = null
         }
         if (source !== images) {
+            allPhotosReady = false
             source = images
             if (keys.isNotEmpty()) {
                 val removed = keys.keys.toMutableSet()
@@ -94,6 +100,10 @@ class BoardImageCache(
             for (image in images) keys[image.fileName] = "$boardId/${image.fileName}"
         }
         moving = transforming
+        // No camera position can reveal an uncached file. Always recompute
+        // resolution and per-file budgets when the gesture ends.
+        // A new pinch must first cancel upgrades queued by the previous settle.
+        if (moving && allPhotosReady && targets.isEmpty()) return
         targets.clear()
         visible.clear()
         if (images.isEmpty()) {
@@ -119,6 +129,10 @@ class BoardImageCache(
                 maxOf(1, previous?.height ?: 0, ceil(b.height * scale / crop.height).toInt()),
                 maxCacheKb
             )
+        }
+        if (moving && targets.isEmpty()) {
+            allPhotosReady = visible.size == keys.size
+            return
         }
         val share = (maxCacheKb / visible.size.coerceAtLeast(1)).coerceAtLeast(1)
         for ((file, key) in visible) {

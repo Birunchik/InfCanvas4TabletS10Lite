@@ -118,8 +118,11 @@ internal fun rememberCanvasTransform(
         }
     }
 
-    LaunchedEffect(imageCache, boardId, images, viewportState.takeIf { images.isNotEmpty() }, canvasSize, isViewportTransforming) {
+    // Publish visibility before drawing without launching a coroutine per frame.
+    // The cache owns the asynchronous decode jobs across camera updates.
+    DisposableEffect(imageCache, boardId, images, viewportState.takeIf { images.isNotEmpty() }, canvasSize, isViewportTransforming) {
         imageCache.prepare(boardId, images, viewportState, canvasSize.width, canvasSize.height, isViewportTransforming)
+        onDispose { }
     }
 
     // Publish the plan during apply, before Canvas records this frame. Launching

@@ -43,6 +43,57 @@ class BoardPhotoResolutionTest {
     }
 
     @Test
+    fun warmPinchSkipsImageTraversalUntilSettleAndRecoversAfterEviction() = runTest {
+        val cache = cache(24)
+        var reads = 0
+        val images = object : AbstractList<BoardImage>() {
+            override val size = 1
+            override fun get(index: Int): BoardImage {
+                require(index == 0)
+                reads++
+                return photo
+            }
+        }
+        fun frame(scale: Double, moving: Boolean) {
+            cache.prepare(1, images, ViewportState(scale = scale), 800, 600, moving)
+            advanceUntilIdle()
+        }
+        frame(1.0, false)
+        frame(1.1, true)
+        reads = 0
+        frame(1.2, true)
+        assertEquals(0, reads)
+        frame(1.2, false)
+        assertTrue(reads > 0)
+        frame(1.1, true)
+        cache.getOrLoad(1, "other.jpg")
+        advanceUntilIdle()
+        assertNull(cache.cached(1, photo.fileName))
+        frame(1.0, true)
+        assertEquals(100, cache.cached(1, photo.fileName)?.width)
+    }
+
+    @Test
+    fun nextPinchCancelsPendingResolutionUpgrade() = runTest {
+        val cache = cache()
+        val images = listOf(photo)
+        fun frame(scale: Double, moving: Boolean) =
+            cache.prepare(1, images, ViewportState(scale = scale), 800, 600, moving)
+        frame(1.0, false)
+        advanceUntilIdle()
+        val preview = cache.cached(1, photo.fileName)
+        assertEquals(100, preview?.width)
+        frame(5.0, true)
+        frame(5.0, false)
+        frame(4.0, true)
+        advanceUntilIdle()
+        assertSame(preview, cache.cached(1, photo.fileName))
+        frame(4.0, false)
+        advanceUntilIdle()
+        assertEquals(400, cache.cached(1, photo.fileName)?.width)
+    }
+
+    @Test
     fun keepsPreviewDuringPinchThenUpgradesAndShrinks() = runTest {
         val cache = cache()
         fun zoom(scale: Double, moving: Boolean = false) {
